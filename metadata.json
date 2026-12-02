@@ -1,0 +1,6 @@
+{
+  "name": "StarMeet — سازنده و نصب‌کننده سفارشی Jitsi Meet",
+  "description": "ابزار ساخت ریپازیتوری اختصاصی نصب و مدیریت Jitsi Meet (github.com/arimakomi/starmeet) با برندینگ، تنظیم خودکار اندازه لوگو، انتخاب رنگ اصلی، اجرای روی پورت دلخواه و دستورات کامل CLI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

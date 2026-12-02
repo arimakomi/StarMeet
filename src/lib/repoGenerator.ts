@@ -1,0 +1,1586 @@
+import { deriveBrandPalette, normalizeHex } from './colorUtils';
+import type { RepoFile, StarMeetConfig, ValidationErrors } from './types';
+
+export function sanitizeShellSingleQuote(value: string): string {
+  return value.replace(/'/g, "'\\''");
+}
+
+export function sanitizeEnvValue(value: string): string {
+  return value.replace(/[\r\n`$\\"]/g, '').trim();
+}
+
+export function sanitizeJsString(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/\r?\n/g, ' ')
+    .trim();
+}
+
+export function isValidPort(port: number): boolean {
+  return Number.isInteger(port) && port >= 1 && port <= 65535;
+}
+
+export function isValidDomainOrIp(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 253) return false;
+  if (trimmed === 'localhost') return true;
+  // IPv4 check
+  const ipv4 = /^(\d{1,3}\.){3}\d{1,3}$/;
+  if (ipv4.test(trimmed)) {
+    return trimmed.split('.').every((octet) => Number(octet) >= 0 && Number(octet) <= 255);
+  }
+  // Hostname check
+  const hostname = /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/;
+  return hostname.test(trimmed);
+}
+
+export function validateConfig(config: StarMeetConfig): ValidationErrors {
+  const errors: ValidationErrors = {};
+
+  if (!config.appName.trim()) {
+    errors.appName = 'نام سرویس جلسه نمی‌تواند خالی باشد.';
+  } else if (config.appName.trim().length > 48) {
+    errors.appName = 'نام سرویس نباید بیشتر از ۴۸ کاراکتر باشد.';
+  }
+
+  if (!normalizeHex(config.primaryColor)) {
+    errors.primaryColor = 'کد رنگ هگز معتبر نیست (مثال: #2563EB).';
+  }
+
+  if (!isValidDomainOrIp(config.domain)) {
+    errors.domain = 'دامنه یا آدرس IP معتبر وارد کنید (مثال: meet.example.com یا 185.10.20.30).';
+  }
+
+  if (!isValidPort(config.httpPort)) {
+    errors.httpPort = 'پورت HTTP باید عددی بین 1 تا 65535 باشد.';
+  }
+
+  if (!isValidPort(config.httpsPort)) {
+    errors.httpsPort = 'پورت HTTPS باید عددی بین 1 تا 65535 باشد.';
+  }
+
+  if (!isValidPort(config.jvbPort)) {
+    errors.jvbPort = 'پورت مدیای JVB (UDP) باید بین 1024 تا 65535 باشد.';
+  } else if (config.jvbPort < 1024) {
+    errors.jvbPort = 'برای پورت UDP مدیای JVB عددی بزرگ‌تر از 1024 پیشنهاد می‌شود (پیش‌فرض 10000).';
+  }
+
+  if (
+    isValidPort(config.httpPort) &&
+    isValidPort(config.httpsPort) &&
+    config.httpPort === config.httpsPort
+  ) {
+    errors.httpsPort = 'پورت HTTPS نمی‌تواند با پورت HTTP یکسان باشد.';
+  }
+
+  if (
+    config.logoUrl.trim() &&
+    !/^(https?:\/\/|\/|\.\/|data:image\/)/i.test(config.logoUrl.trim())
+  ) {
+    errors.logoUrl = 'آدرس لوگو باید با https://، http:// یا مسیر محلی / شروع شود.';
+  }
+
+  if (
+    config.sslMode === 'letsencrypt' &&
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.adminEmail.trim())
+  ) {
+    errors.adminEmail = 'برای صدور گواهی Let’s Encrypt یک ایمیل معتبر لازم است.';
+  }
+
+  return errors;
+}
+
+export function hasValidationErrors(errors: ValidationErrors): boolean {
+  return Object.keys(errors).length > 0;
+}
+
+export function getPublicMeetUrl(config: StarMeetConfig): string {
+  const domain = config.domain.trim() || 'meet.example.com';
+  if (config.sslMode === 'reverse-proxy' || config.httpsPort === 443) {
+    return `https://${domain}`;
+  }
+  return `https://${domain}:${config.httpsPort}`;
+}
+
+export function buildDefaultLogoSvg(appName: string, primaryHex: string): string {
+  const palette = deriveBrandPalette(primaryHex);
+  const safeTitle = sanitizeJsString(appName || 'StarMeet');
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="${safeTitle}">
+  <defs>
+    <linearGradient id="sm-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="${palette.base}" />
+      <stop offset="100%" stop-color="${palette.active}" />
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="url(#sm-bg)" />
+  <path d="M64 26L73.5 52.5L100 62L73.5 71.5L64 98L54.5 71.5L28 62L54.5 52.5Z" fill="${palette.textOnPrimary}" />
+  <circle cx="92" cy="36" r="6" fill="${palette.textOnPrimary}" fill-opacity="0.72" />
+</svg>
+`;
+}
+
+function generateInstallSh(config: StarMeetConfig): string {
+  const repoFull = `${config.repoOwner}/${config.repoName}`;
+  const palette = deriveBrandPalette(config.primaryColor);
+  const defaultApp = sanitizeShellSingleQuote(config.appName.trim() || 'StarMeet');
+  const defaultSub = sanitizeShellSingleQuote(config.welcomeSubtitle.trim());
+  const defaultLogo = sanitizeShellSingleQuote(config.logoUrl.trim());
+  const defaultDomain = sanitizeShellSingleQuote(config.domain.trim() || 'meet.example.com');
+  const defaultEmail = sanitizeShellSingleQuote(config.adminEmail.trim() || 'admin@example.com');
+
+  return `#!/usr/bin/env bash
+# ==============================================================================
+# StarMeet — Custom Jitsi Meet Automated Installer
+# Repository: https://github.com/${repoFull}
+# ==============================================================================
+set -euo pipefail
+
+REPO_URL="https://github.com/${repoFull}.git"
+INSTALL_DIR="/opt/starmeet"
+BIN_PATH="/usr/local/bin/starmeet"
+
+# Default presets from repository configuration
+DEFAULT_APP_NAME='${defaultApp}'
+DEFAULT_SUBTITLE='${defaultSub}'
+DEFAULT_LOGO_URL='${defaultLogo}'
+DEFAULT_PRIMARY_COLOR='${palette.base}'
+DEFAULT_THEME_MODE='${config.themeMode}'
+DEFAULT_LANG='${config.defaultLanguage}'
+DEFAULT_DOMAIN='${defaultDomain}'
+DEFAULT_HTTP_PORT='${config.httpPort}'
+DEFAULT_HTTPS_PORT='${config.httpsPort}'
+DEFAULT_JVB_PORT='${config.jvbPort}'
+DEFAULT_SSL_MODE='${config.sslMode}'
+DEFAULT_ADMIN_EMAIL='${defaultEmail}'
+DEFAULT_TZ='${sanitizeShellSingleQuote(config.timezone)}'
+DEFAULT_AUTH='${config.features.enableAuth ? 'y' : 'n'}'
+DEFAULT_LOBBY='${config.features.enableLobby ? 'y' : 'n'}'
+DEFAULT_RECORDING='${config.features.enableRecording ? 'y' : 'n'}'
+DEFAULT_UFW='${config.features.enableFirewallUfw ? 'y' : 'n'}'
+DEFAULT_BACKUP='${config.features.enableAutoBackup ? 'y' : 'n'}'
+
+# Colors
+C_RESET='\\033[0m'
+C_BOLD='\\033[1m'
+C_BLUE='\\033[0;34m'
+C_GREEN='\\033[0;32m'
+C_AMBER='\\033[0;33m'
+C_RED='\\033[0;31m'
+
+info()  { printf "\${C_BLUE}[StarMeet]\${C_RESET} %s\\n" "$1"; }
+ok()    { printf "\${C_GREEN}[OK]\${C_RESET} %s\\n" "$1"; }
+warn()  { printf "\${C_AMBER}[WARN]\${C_RESET} %s\\n" "$1"; }
+fail()  { printf "\${C_RED}[ERROR]\${C_RESET} %s\\n" "$1" >&2; exit 1; }
+
+require_root() {
+  if [[ "\${EUID}" -ne 0 ]]; then
+    fail "Please run as root or with sudo: sudo bash install.sh"
+  fi
+}
+
+install_dependencies() {
+  info "Checking system packages (curl, git, openssl, imagemagick, docker)..."
+  if command -v apt-get >/dev/null 2>&1; then
+    apt-get update -qq
+    apt-get install -y -qq curl git openssl imagemagick ca-certificates gnupg lsb-release ufw >/dev/null
+  elif command -v dnf >/dev/null 2>&1; then
+    dnf install -y -q curl git openssl ImageMagick ca-certificates >/dev/null
+  elif command -v yum >/dev/null 2>&1; then
+    yum install -y -q curl git openssl ImageMagick ca-certificates >/dev/null
+  fi
+
+  if ! command -v docker >/dev/null 2>&1; then
+    info "Docker not found. Installing official Docker Engine..."
+    curl -fsSL https://get.docker.com | sh
+    systemctl enable --now docker
+  fi
+
+  if ! docker compose version >/dev/null 2>&1; then
+    fail "Docker Compose v2 plugin is required (docker compose version failed)."
+  fi
+  ok "System dependencies and Docker Compose v2 are ready."
+}
+
+sync_repository() {
+  if [[ -f "./docker-compose.yml" && -f "./bin/starmeet" ]]; then
+    info "Installing from local repository directory into \${INSTALL_DIR}..."
+    mkdir -p "\${INSTALL_DIR}"
+    cp -a . "\${INSTALL_DIR}/"
+  else
+    if [[ -d "\${INSTALL_DIR}/.git" ]]; then
+      info "Updating existing StarMeet repository in \${INSTALL_DIR}..."
+      git -C "\${INSTALL_DIR}" pull --ff-only
+    else
+      info "Cloning https://github.com/${repoFull} into \${INSTALL_DIR}..."
+      git clone --depth 1 "\${REPO_URL}" "\${INSTALL_DIR}"
+    fi
+  fi
+  chmod +x "\${INSTALL_DIR}/install.sh" "\${INSTALL_DIR}/uninstall.sh" "\${INSTALL_DIR}/bin/starmeet" "\${INSTALL_DIR}/scripts/"*.sh
+}
+
+prompt_value() {
+  local label="$1"
+  local default_val="$2"
+  local var_name="$3"
+  local input=""
+  printf "\${C_BOLD}%s\${C_RESET} [%s]: " "\${label}" "\${default_val}"
+  read -r input || true
+  if [[ -z "\${input}" ]]; then
+    printf -v "\${var_name}" '%s' "\${default_val}"
+  else
+    printf -v "\${var_name}" '%s' "\${input}"
+  fi
+}
+
+validate_hex() {
+  [[ "$1" =~ ^#?[0-9a-fA-F]{6}$ ]]
+}
+
+validate_port() {
+  [[ "$1" =~ ^[0-9]+$ ]] && (( "$1" >= 1 && "$1" <= 65535 ))
+}
+
+collect_configuration() {
+  printf "\\n\${C_BOLD}====================================================\${C_RESET}\\n"
+  printf "\${C_BOLD}  StarMeet — Interactive Jitsi Meet Custom Setup\${C_RESET}\\n"
+  printf "  Repo: https://github.com/${repoFull}\\n"
+  printf "\${C_BOLD}====================================================\${C_RESET}\\n\\n"
+
+  prompt_value "1) Meet / Brand Name (اسم میت)" "\${DEFAULT_APP_NAME}" APP_NAME
+  prompt_value "2) Welcome Subtitle (توضیح صفحه ورود)" "\${DEFAULT_SUBTITLE}" WELCOME_SUBTITLE
+  prompt_value "3) Logo URL or local file path (آدرس یا مسیر لوگو)" "\${DEFAULT_LOGO_URL}" LOGO_SOURCE
+
+  printf "\\nPrimary Color Presets:\\n"
+  printf "  1) #2563EB (Cobalt Blue)   2) #059669 (Emerald)   3) #0284C7 (Sky)\\n"
+  printf "  4) #E11D48 (Rose)          5) #D97706 (Amber)     6) #4F46E5 (Indigo)\\n"
+  while true; do
+    prompt_value "4) Primary Color Hex or preset 1-6 (رنگ اصلی)" "\${DEFAULT_PRIMARY_COLOR}" COLOR_CHOICE
+    case "\${COLOR_CHOICE}" in
+      1) PRIMARY_COLOR="#2563EB"; break ;;
+      2) PRIMARY_COLOR="#059669"; break ;;
+      3) PRIMARY_COLOR="#0284C7"; break ;;
+      4) PRIMARY_COLOR="#E11D48"; break ;;
+      5) PRIMARY_COLOR="#D97706"; break ;;
+      6) PRIMARY_COLOR="#4F46E5"; break ;;
+      *)
+        if validate_hex "\${COLOR_CHOICE}"; then
+          PRIMARY_COLOR="#\${COLOR_CHOICE#\\#}"
+          break
+        fi
+        warn "Invalid hex color. Please enter #RRGGBB or choose 1-6."
+        ;;
+    esac
+  done
+
+  prompt_value "5) Theme Mode [dark/light]" "\${DEFAULT_THEME_MODE}" THEME_MODE
+  prompt_value "6) Default UI Language [fa/en]" "\${DEFAULT_LANG}" DEFAULT_LANG_VAL
+  prompt_value "7) Server Domain or Public IP (دامنه یا آی‌پی سرور)" "\${DEFAULT_DOMAIN}" PUBLIC_DOMAIN
+
+  while true; do
+    prompt_value "8) Custom HTTP Port (پورت HTTP)" "\${DEFAULT_HTTP_PORT}" HTTP_PORT
+    validate_port "\${HTTP_PORT}" && break
+    warn "Invalid port number (1-65535)."
+  done
+
+  while true; do
+    prompt_value "9) Custom HTTPS Port (پورت HTTPS)" "\${DEFAULT_HTTPS_PORT}" HTTPS_PORT
+    if validate_port "\${HTTPS_PORT}" && [[ "\${HTTPS_PORT}" != "\${HTTP_PORT}" ]]; then
+      break
+    fi
+    warn "Invalid HTTPS port or same as HTTP port."
+  done
+
+  while true; do
+    prompt_value "10) JVB Media UDP Port (پورت مدیا UDP)" "\${DEFAULT_JVB_PORT}" JVB_PORT
+    validate_port "\${JVB_PORT}" && break
+    warn "Invalid UDP port."
+  done
+
+  prompt_value "11) Enable Host Authentication? [y/n]" "\${DEFAULT_AUTH}" ENABLE_AUTH_YN
+  prompt_value "12) Enable Waiting Room Lobby? [y/n]" "\${DEFAULT_LOBBY}" ENABLE_LOBBY_YN
+  prompt_value "13) SSL Mode [self-signed/letsencrypt/reverse-proxy]" "\${DEFAULT_SSL_MODE}" SSL_MODE
+  if [[ "\${SSL_MODE}" == "letsencrypt" ]]; then
+    prompt_value "14) Admin Email for Let's Encrypt" "\${DEFAULT_ADMIN_EMAIL}" ADMIN_EMAIL
+  else
+    ADMIN_EMAIL="\${DEFAULT_ADMIN_EMAIL}"
+  fi
+  prompt_value "15) Configure UFW Firewall automatically? [y/n]" "\${DEFAULT_UFW}" ENABLE_UFW_YN
+  prompt_value "16) Enable daily scheduled backup? [y/n]" "\${DEFAULT_BACKUP}" ENABLE_BACKUP_YN
+}
+
+generate_secrets_and_env() {
+  info "Generating cryptographic secrets and writing \${INSTALL_DIR}/.env..."
+  local jicofo_auth_pass jvb_auth_pass jigasi_pass jibri_pass
+  jicofo_auth_pass="$(openssl rand -hex 16)"
+  jvb_auth_pass="$(openssl rand -hex 16)"
+  jigasi_pass="$(openssl rand -hex 16)"
+  jibri_pass="$(openssl rand -hex 16)"
+
+  local enable_auth="0"
+  local enable_guests="0"
+  if [[ "\${ENABLE_AUTH_YN,,}" == "y" ]]; then
+    enable_auth="1"
+    enable_guests="1"
+  fi
+
+  local enable_lobby="0"
+  [[ "\${ENABLE_LOBBY_YN,,}" == "y" ]] && enable_lobby="1"
+
+  local enable_le="0"
+  [[ "\${SSL_MODE}" == "letsencrypt" ]] && enable_le="1"
+
+  local public_url="https://\${PUBLIC_DOMAIN}:\${HTTPS_PORT}"
+  if [[ "\${HTTPS_PORT}" == "443" || "\${SSL_MODE}" == "reverse-proxy" ]]; then
+    public_url="https://\${PUBLIC_DOMAIN}"
+  fi
+
+  mkdir -p "\${INSTALL_DIR}/config"/{web,transcripts,prosody/config,prosody/prosody-plugins-custom,jicofo,jvb,jibri}
+  mkdir -p "\${INSTALL_DIR}/branding/assets" "\${INSTALL_DIR}/backups"
+
+  cat > "\${INSTALL_DIR}/.env" <<EOF
+# Generated by StarMeet Installer (https://github.com/${repoFull})
+CONFIG=\${INSTALL_DIR}/config
+STARMEET_APP_NAME="\${APP_NAME}"
+STARMEET_SUBTITLE="\${WELCOME_SUBTITLE}"
+STARMEET_PRIMARY_COLOR="\${PRIMARY_COLOR}"
+STARMEET_THEME_MODE="\${THEME_MODE}"
+STARMEET_DEFAULT_LANG="\${DEFAULT_LANG_VAL}"
+STARMEET_LOGO_SOURCE="\${LOGO_SOURCE}"
+STARMEET_SSL_MODE="\${SSL_MODE}"
+
+HTTP_PORT=\${HTTP_PORT}
+HTTPS_PORT=\${HTTPS_PORT}
+JVB_PORT=\${JVB_PORT}
+TZ=\${DEFAULT_TZ}
+PUBLIC_URL=\${public_url}
+DOCKER_HOST_ADDRESS=\${PUBLIC_DOMAIN}
+
+ENABLE_AUTH=\${enable_auth}
+ENABLE_GUESTS=\${enable_guests}
+AUTH_TYPE=internal
+ENABLE_LOBBY=\${enable_lobby}
+ENABLE_LETSENCRYPT=\${enable_le}
+LETSENCRYPT_DOMAIN=\${PUBLIC_DOMAIN}
+LETSENCRYPT_EMAIL=\${ADMIN_EMAIL}
+ENABLE_HTTP_REDIRECT=1
+
+JICOFO_AUTH_PASSWORD=\${jicofo_auth_pass}
+JVB_AUTH_PASSWORD=\${jvb_auth_pass}
+JIGASI_XMPP_PASSWORD=\${jigasi_pass}
+JIBRI_RECORDER_PASSWORD=\${jibri_pass}
+JIBRI_XMPP_PASSWORD=\${jibri_pass}
+EOF
+
+  chmod 600 "\${INSTALL_DIR}/.env"
+  ok "Environment configuration saved to \${INSTALL_DIR}/.env"
+}
+
+apply_branding_and_logo() {
+  info "Processing logo and auto-resizing all Jitsi Meet asset dimensions..."
+  bash "\${INSTALL_DIR}/scripts/resize-logo.sh" \\
+    "\${LOGO_SOURCE}" \\
+    "\${INSTALL_DIR}/branding/assets" \\
+    "\${PRIMARY_COLOR}" \\
+    "\${APP_NAME}"
+
+  info "Writing custom Jitsi Meet branding configuration..."
+  sed -i.bak \\
+    -e "s|__APP_NAME__|\${APP_NAME}|g" \\
+    -e "s|__PRIMARY_COLOR__|\${PRIMARY_COLOR}|g" \\
+    "\${INSTALL_DIR}/branding/custom-interface_config.js" 2>/dev/null || true
+
+  sed -i.bak \\
+    -e "s|__PRIMARY_COLOR__|\${PRIMARY_COLOR}|g" \\
+    "\${INSTALL_DIR}/branding/custom.css" 2>/dev/null || true
+
+  ok "Branding and resized logos applied."
+}
+
+configure_firewall_and_backup() {
+  if [[ "\${ENABLE_UFW_YN,,}" == "y" ]] && command -v ufw >/dev/null 2>&1; then
+    info "Configuring UFW firewall rules for ports \${HTTP_PORT}/tcp, \${HTTPS_PORT}/tcp, \${JVB_PORT}/udp..."
+    ufw allow "\${HTTP_PORT}/tcp" comment "StarMeet HTTP" >/dev/null || true
+    ufw allow "\${HTTPS_PORT}/tcp" comment "StarMeet HTTPS" >/dev/null || true
+    ufw allow "\${JVB_PORT}/udp" comment "StarMeet JVB Media" >/dev/null || true
+    ok "Firewall ports opened."
+  fi
+
+  if [[ "\${ENABLE_BACKUP_YN,,}" == "y" ]]; then
+    info "Scheduling daily 03:30 backup cron job..."
+    (crontab -l 2>/dev/null | grep -v "starmeet/scripts/backup.sh"; echo "30 3 * * * /opt/starmeet/scripts/backup.sh >/var/log/starmeet-backup.log 2>&1") | crontab -
+    ok "Daily backup scheduled."
+  fi
+}
+
+install_cli_and_start() {
+  info "Installing global CLI command at \${BIN_PATH}..."
+  ln -sf "\${INSTALL_DIR}/bin/starmeet" "\${BIN_PATH}"
+  chmod +x "\${BIN_PATH}"
+
+  info "Starting StarMeet Jitsi Meet containers..."
+  cd "\${INSTALL_DIR}"
+  docker compose pull --quiet || true
+  docker compose up -d
+
+  if [[ "\${ENABLE_AUTH_YN,,}" == "y" ]]; then
+    printf "\\n"
+    info "Host Authentication is enabled. Create your first moderator account:"
+    prompt_value "Moderator Username" "admin" MOD_USER
+    printf "Moderator Password: "
+    read -rs MOD_PASS
+    printf "\\n"
+    if [[ -n "\${MOD_PASS}" ]]; then
+      sleep 3
+      "\${BIN_PATH}" user add "\${MOD_USER}" "\${MOD_PASS}" || warn "Run 'starmeet user add \${MOD_USER}' once Prosody finishes starting."
+    fi
+  fi
+
+  printf "\\n\${C_GREEN}\${C_BOLD}====================================================\${C_RESET}\\n"
+  printf "\${C_GREEN}\${C_BOLD}  \${APP_NAME} is now live!\${C_RESET}\\n"
+  printf "  URL:       https://\${PUBLIC_DOMAIN}:\${HTTPS_PORT}\\n"
+  printf "  HTTP Port: \${HTTP_PORT} | HTTPS Port: \${HTTPS_PORT} | UDP: \${JVB_PORT}\\n"
+  printf "  Manage:    starmeet status | start | stop | restart | rebrand | port | logs\\n"
+  printf "\${C_GREEN}\${C_BOLD}====================================================\${C_RESET}\\n"
+}
+
+main() {
+  require_root
+  install_dependencies
+  sync_repository
+  collect_configuration
+  generate_secrets_and_env
+  apply_branding_and_logo
+  configure_firewall_and_backup
+  install_cli_and_start
+}
+
+main "$@"
+`;
+}
+
+function generateCliBin(config: StarMeetConfig): string {
+  const repoFull = `${config.repoOwner}/${config.repoName}`;
+  return `#!/usr/bin/env bash
+# ==============================================================================
+# starmeet — Management CLI for Custom Jitsi Meet
+# Repository: https://github.com/${repoFull}
+# ==============================================================================
+set -euo pipefail
+
+INSTALL_DIR="\${STARMEET_DIR:-/opt/starmeet}"
+ENV_FILE="\${INSTALL_DIR}/.env"
+
+C_RESET='\\033[0m'
+C_BOLD='\\033[1m'
+C_BLUE='\\033[0;34m'
+C_GREEN='\\033[0;32m'
+C_AMBER='\\033[0;33m'
+C_RED='\\033[0;31m'
+
+info() { printf "\${C_BLUE}[starmeet]\${C_RESET} %s\\n" "$1"; }
+ok()   { printf "\${C_GREEN}[OK]\${C_RESET} %s\\n" "$1"; }
+warn() { printf "\${C_AMBER}[WARN]\${C_RESET} %s\\n" "$1"; }
+err()  { printf "\${C_RED}[ERR]\${C_RESET} %s\\n" "$1" >&2; exit 1; }
+
+load_env() {
+  [[ -f "\${ENV_FILE}" ]] || err "Configuration not found at \${ENV_FILE}. Run install.sh first."
+  # shellcheck disable=SC1090
+  source "\${ENV_FILE}"
+}
+
+compose() {
+  docker compose --project-directory "\${INSTALL_DIR}" -f "\${INSTALL_DIR}/docker-compose.yml" "$@"
+}
+
+cmd_help() {
+  cat <<EOF
+StarMeet CLI — Custom Jitsi Meet Manager (github.com/${repoFull})
+
+Usage:
+  starmeet <command> [options]
+
+Service Controls:
+  start                    Start all Jitsi Meet containers
+  stop                     Stop all Jitsi Meet containers cleanly
+  restart                  Restart all services
+  status                   Show container status, active ports, and URL
+  logs [service]           Stream live logs (web | prosody | jicofo | jvb)
+
+Customization & Network:
+  rebrand                  Update Meet Name, Logo (auto-resized), or Primary Color
+  port <http> <https> [udp] Change exposed HTTP, HTTPS, and JVB UDP ports
+  ssl                      Issue or renew SSL certificate (Let's Encrypt / self-signed)
+
+Host Users (Prosody Auth):
+  user add <user> [pass]   Create a moderator account
+  user del <user>          Remove a moderator account
+  user list                List registered moderator accounts
+
+Maintenance:
+  backup                   Create timestamped backup archive
+  restore <archive.tar.gz> Restore configuration & branding from backup
+  doctor                   Run diagnostics (Docker, ports, UFW, SSL, disk)
+  update                   Pull latest Jitsi images and StarMeet CLI updates
+  uninstall                Remove StarMeet stack cleanly
+EOF
+}
+
+cmd_start() {
+  load_env
+  info "Starting \${STARMEET_APP_NAME:-StarMeet} on ports \${HTTP_PORT}/\${HTTPS_PORT}..."
+  compose up -d
+  ok "All services are running. Access: \${PUBLIC_URL}"
+}
+
+cmd_stop() {
+  load_env
+  info "Stopping \${STARMEET_APP_NAME:-StarMeet} services..."
+  compose stop
+  ok "All services stopped."
+}
+
+cmd_restart() {
+  load_env
+  info "Restarting \${STARMEET_APP_NAME:-StarMeet}..."
+  compose restart
+  ok "Restart completed."
+}
+
+cmd_status() {
+  load_env
+  printf "\${C_BOLD}Service:\${C_RESET}   %s\\n" "\${STARMEET_APP_NAME:-StarMeet}"
+  printf "\${C_BOLD}Public URL:\${C_RESET} %s\\n" "\${PUBLIC_URL}"
+  printf "\${C_BOLD}Ports:\${C_RESET}     HTTP=%s | HTTPS=%s | JVB=%s/udp\\n" "\${HTTP_PORT}" "\${HTTPS_PORT}" "\${JVB_PORT}"
+  printf "\${C_BOLD}Primary:\${C_RESET}   %s (%s mode)\\n\\n" "\${STARMEET_PRIMARY_COLOR}" "\${STARMEET_THEME_MODE}"
+  compose ps --format "table {{.Name}}\\t{{.Status}}\\t{{.Ports}}"
+}
+
+cmd_logs() {
+  load_env
+  local svc="\${1:-}"
+  if [[ -n "\${svc}" ]]; then
+    compose logs -f --tail=120 "\${svc}"
+  else
+    compose logs -f --tail=80
+  fi
+}
+
+update_env_key() {
+  local key="$1"
+  local val="$2"
+  if grep -q "^\${key}=" "\${ENV_FILE}"; then
+    sed -i "s|^\${key}=.*|\${key}=\${val}|" "\${ENV_FILE}"
+  else
+    printf "%s=%s\\n" "\${key}" "\${val}" >> "\${ENV_FILE}"
+  fi
+}
+
+cmd_port() {
+  load_env
+  local new_http="\${1:-}"
+  local new_https="\${2:-}"
+  local new_jvb="\${3:-\${JVB_PORT}}"
+
+  [[ "\${new_http}" =~ ^[0-9]+$ && "\${new_https}" =~ ^[0-9]+$ && "\${new_jvb}" =~ ^[0-9]+$ ]] || \\
+    err "Usage: starmeet port <http_port> <https_port> [jvb_udp_port]"
+  [[ "\${new_http}" != "\${new_https}" ]] || err "HTTP and HTTPS ports cannot be identical."
+
+  update_env_key "HTTP_PORT" "\${new_http}"
+  update_env_key "HTTPS_PORT" "\${new_https}"
+  update_env_key "JVB_PORT" "\${new_jvb}"
+
+  local new_url="https://\${DOCKER_HOST_ADDRESS}:\${new_https}"
+  [[ "\${new_https}" == "443" ]] && new_url="https://\${DOCKER_HOST_ADDRESS}"
+  update_env_key "PUBLIC_URL" "\${new_url}"
+
+  if command -v ufw >/dev/null 2>&1; then
+    ufw allow "\${new_http}/tcp" >/dev/null || true
+    ufw allow "\${new_https}/tcp" >/dev/null || true
+    ufw allow "\${new_jvb}/udp" >/dev/null || true
+  fi
+
+  info "Applying new port mappings (\${new_http}, \${new_https}, \${new_jvb}/udp)..."
+  compose up -d --force-recreate web jvb
+  ok "Ports updated! New URL: \${new_url}"
+}
+
+cmd_rebrand() {
+  load_env
+  local new_name new_logo new_color
+  read -rp "New Meet Name [\${STARMEET_APP_NAME}]: " new_name
+  new_name="\${new_name:-\${STARMEET_APP_NAME}}"
+  read -rp "New Logo URL or path [\${STARMEET_LOGO_SOURCE}]: " new_logo
+  new_logo="\${new_logo:-\${STARMEET_LOGO_SOURCE}}"
+  read -rp "New Primary Color Hex [\${STARMEET_PRIMARY_COLOR}]: " new_color
+  new_color="\${new_color:-\${STARMEET_PRIMARY_COLOR}}"
+
+  [[ "\${new_color}" =~ ^#[0-9a-fA-F]{6}$ ]] || err "Invalid Hex color (expected #RRGGBB)."
+
+  bash "\${INSTALL_DIR}/scripts/resize-logo.sh" "\${new_logo}" "\${INSTALL_DIR}/branding/assets" "\${new_color}" "\${new_name}"
+  update_env_key "STARMEET_APP_NAME" "\\"\${new_name}\\""
+  update_env_key "STARMEET_LOGO_SOURCE" "\\"\${new_logo}\\""
+  update_env_key "STARMEET_PRIMARY_COLOR" "\\"\${new_color}\\""
+
+  sed -i -E "s|(APP_NAME: ')[^']*'|\\1\${new_name}'|" "\${INSTALL_DIR}/branding/custom-interface_config.js"
+  sed -i -E "s|(NATIVE_APP_NAME: ')[^']*'|\\1\${new_name}'|" "\${INSTALL_DIR}/branding/custom-interface_config.js"
+  sed -i -E "s|(--starmeet-primary: )#[0-9a-fA-F]{6};|\\1\${new_color};|" "\${INSTALL_DIR}/branding/custom.css"
+
+  compose restart web
+  ok "Rebranding applied for \${new_name} (\${new_color})."
+}
+
+cmd_user() {
+  load_env
+  local action="\${1:-}"
+  shift || true
+  case "\${action}" in
+    add)
+      local username="\${1:-}"
+      local password="\${2:-}"
+      [[ -n "\${username}" ]] || err "Usage: starmeet user add <username> [password]"
+      if [[ -z "\${password}" ]]; then
+        read -rsp "Password for \${username}: " password
+        printf "\\n"
+      fi
+      compose exec -T prosody prosodyctl --config /config/prosody.cfg.lua register "\${username}" meet.jitsi "\${password}"
+      ok "Moderator user '\${username}' created."
+      ;;
+    del|remove)
+      local username="\${1:-}"
+      [[ -n "\${username}" ]] || err "Usage: starmeet user del <username>"
+      compose exec -T prosody prosodyctl --config /config/prosody.cfg.lua unregister "\${username}" meet.jitsi
+      ok "Moderator user '\${username}' removed."
+      ;;
+    list)
+      info "Registered Prosody host accounts:"
+      compose exec -T prosody sh -c 'ls -1 /config/data/meet%2ejitsi/accounts/ 2>/dev/null | sed "s/\\.dat$//"' || true
+      ;;
+    *)
+      err "Usage: starmeet user <add|del|list>"
+      ;;
+  esac
+}
+
+cmd_backup() {
+  bash "\${INSTALL_DIR}/scripts/backup.sh"
+}
+
+cmd_restore() {
+  local archive="\${1:-}"
+  [[ -f "\${archive}" ]] || err "Backup archive not found: \${archive}"
+  info "Restoring from \${archive}..."
+  compose stop
+  tar -xzf "\${archive}" -C "\${INSTALL_DIR}"
+  compose up -d
+  ok "Restore completed and services restarted."
+}
+
+cmd_ssl() {
+  bash "\${INSTALL_DIR}/scripts/ssl-setup.sh"
+}
+
+cmd_doctor() {
+  load_env
+  info "Running StarMeet diagnostics..."
+  printf "  Docker Engine:   %s\\n" "\$(docker --version 2>/dev/null || echo 'MISSING')"
+  printf "  Compose Plugin:  %s\\n" "\$(docker compose version --short 2>/dev/null || echo 'MISSING')"
+  printf "  ImageMagick:     %s\\n" "\$(command -v convert || command -v magick || echo 'MISSING (using Python fallback)')"
+  printf "  Listening Ports: HTTP=\${HTTP_PORT}, HTTPS=\${HTTPS_PORT}, JVB=\${JVB_PORT}/udp\\n"
+  printf "  Disk Free:       %s\\n" "\$(df -h "\${INSTALL_DIR}" | awk 'NR==2{print \$4}')"
+  printf "  Assets Present:  %s files in branding/assets\\n" "\$(find "\${INSTALL_DIR}/branding/assets" -type f 2>/dev/null | wc -l)"
+  ok "Diagnostics complete."
+}
+
+cmd_update() {
+  load_env
+  info "Updating StarMeet repository and pulling latest Jitsi images..."
+  if [[ -d "\${INSTALL_DIR}/.git" ]]; then
+    git -C "\${INSTALL_DIR}" pull --ff-only || warn "Git pull skipped (local modifications detected)."
+  fi
+  compose pull
+  compose up -d
+  ok "Update finished."
+}
+
+cmd_uninstall() {
+  bash "\${INSTALL_DIR}/uninstall.sh"
+}
+
+main() {
+  local cmd="\${1:-help}"
+  shift || true
+  case "\${cmd}" in
+    start)     cmd_start "$@" ;;
+    stop)      cmd_stop "$@" ;;
+    restart)   cmd_restart "$@" ;;
+    status)    cmd_status "$@" ;;
+    logs)      cmd_logs "$@" ;;
+    port)      cmd_port "$@" ;;
+    rebrand)   cmd_rebrand "$@" ;;
+    user)      cmd_user "$@" ;;
+    backup)    cmd_backup "$@" ;;
+    restore)   cmd_restore "$@" ;;
+    ssl)       cmd_ssl "$@" ;;
+    doctor)    cmd_doctor "$@" ;;
+    update)    cmd_update "$@" ;;
+    uninstall) cmd_uninstall "$@" ;;
+    help|-h|--help) cmd_help ;;
+    *) err "Unknown command '\${cmd}'. Run 'starmeet help' for usage." ;;
+  esac
+}
+
+main "$@"
+`;
+}
+
+function generateResizeLogoSh(config: StarMeetConfig): string {
+  const palette = deriveBrandPalette(config.primaryColor);
+  return `#!/usr/bin/env bash
+# ==============================================================================
+# StarMeet Auto Logo Resizer
+# Downloads a logo from URL (or reads local file), trims excess padding,
+# preserves aspect ratio, and generates all exact Jitsi Meet asset sizes.
+# ==============================================================================
+set -euo pipefail
+
+LOGO_SRC="\${1:-}"
+OUT_DIR="\${2:-./branding/assets}"
+PRIMARY_COLOR="\${3:-${palette.base}}"
+APP_NAME="\${4:-${sanitizeShellSingleQuote(config.appName)}}"
+SCRIPT_DIR="\$(cd "\$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
+FALLBACK_SVG="\${SCRIPT_DIR}/../assets/default-logo.svg"
+
+mkdir -p "\${OUT_DIR}"
+TMP_DIR="\$(mktemp -d)"
+trap 'rm -rf "\${TMP_DIR}"' EXIT
+
+RAW_FILE="\${TMP_DIR}/source_logo"
+
+if [[ -z "\${LOGO_SRC}" ]]; then
+  cp "\${FALLBACK_SVG}" "\${RAW_FILE}.svg"
+  RAW_FILE="\${RAW_FILE}.svg"
+elif [[ "\${LOGO_SRC}" =~ ^https?:// ]]; then
+  echo "[resize-logo] Downloading logo from \${LOGO_SRC}..."
+  if ! curl -fsSL --max-time 20 "\${LOGO_SRC}" -o "\${RAW_FILE}"; then
+    echo "[resize-logo] Download failed; falling back to built-in StarMeet vector logo."
+    cp "\${FALLBACK_SVG}" "\${RAW_FILE}.svg"
+    RAW_FILE="\${RAW_FILE}.svg"
+  fi
+elif [[ -f "\${LOGO_SRC}" ]]; then
+  cp "\${LOGO_SRC}" "\${RAW_FILE}"
+else
+  echo "[resize-logo] Logo path not found; using built-in StarMeet vector logo."
+  cp "\${FALLBACK_SVG}" "\${RAW_FILE}.svg"
+  RAW_FILE="\${RAW_FILE}.svg"
+fi
+
+IM_CMD=""
+if command -v magick >/dev/null 2>&1; then
+  IM_CMD="magick"
+elif command -v convert >/dev/null 2>&1; then
+  IM_CMD="convert"
+fi
+
+if [[ -n "\${IM_CMD}" ]]; then
+  echo "[resize-logo] Using ImageMagick (\${IM_CMD}) to normalize logo dimensions..."
+
+  # 1. Normalize to clean trimmed PNG master (512px max)
+  \${IM_CMD} -background none "\${RAW_FILE}" -trim +repage -resize "460x460>" "\${TMP_DIR}/master.png"
+
+  # 2. Jitsi Watermark (240x80 max, transparent background, crisp aspect-ratio fit)
+  \${IM_CMD} -background none "\${TMP_DIR}/master.png" -resize "220x68>" -gravity center -extent 240x80 "\${OUT_DIR}/watermark.png"
+
+  # 3. Multi-size Favicon (16x16, 32x32, 48x48)
+  \${IM_CMD} -background none "\${TMP_DIR}/master.png" -define icon:auto-resize=48,32,16 "\${OUT_DIR}/favicon.ico"
+
+  # 4. Apple Touch Icon (180x180 padded square on brand backdrop)
+  \${IM_CMD} -size 180x180 xc:"\${PRIMARY_COLOR}" \\
+    \\( "\${TMP_DIR}/master.png" -resize "124x124>" \\) \\
+    -gravity center -composite "\${OUT_DIR}/apple-touch-icon.png"
+
+  # 5. PWA Icons (192x192 & 512x512)
+  \${IM_CMD} -size 192x192 xc:"\${PRIMARY_COLOR}" \\
+    \\( "\${TMP_DIR}/master.png" -resize "132x132>" \\) \\
+    -gravity center -composite "\${OUT_DIR}/logo-192.png"
+
+  \${IM_CMD} -size 512x512 xc:"\${PRIMARY_COLOR}" \\
+    \\( "\${TMP_DIR}/master.png" -resize "340x340>" \\) \\
+    -gravity center -composite "\${OUT_DIR}/logo-512.png"
+
+  # 6. Social / OpenGraph Preview Card (1200x630)
+  \${IM_CMD} -size 1200x630 xc:"\${PRIMARY_COLOR}" \\
+    \\( "\${TMP_DIR}/master.png" -resize "280x280>" \\) \\
+    -gravity center -geometry +0-40 -composite "\${OUT_DIR}/og-preview.png"
+
+  echo "[resize-logo] Generated 6 normalized logo assets in \${OUT_DIR}:"
+  ls -lh "\${OUT_DIR}/watermark.png" "\${OUT_DIR}/favicon.ico" "\${OUT_DIR}/apple-touch-icon.png" "\${OUT_DIR}/logo-192.png" "\${OUT_DIR}/logo-512.png" "\${OUT_DIR}/og-preview.png"
+elif command -v python3 >/dev/null 2>&1; then
+  echo "[resize-logo] ImageMagick not found; using Python Pillow fallback..."
+  python3 - "\${RAW_FILE}" "\${OUT_DIR}" "\${PRIMARY_COLOR}" <<'PYEOF'
+import sys, os
+from PIL import Image, ImageOps
+
+src, out_dir, bg = sys.argv[1], sys.argv[2], sys.argv[3]
+img = Image.open(src).convert("RGBA")
+bbox = img.getbbox()
+if bbox:
+    img = img.crop(bbox)
+
+def fit_on_canvas(im, size, bg_color=None, pad_ratio=0.72):
+    w, h = size
+    canvas = Image.new("RGBA", (w, h), bg_color if bg_color else (0, 0, 0, 0))
+    copy = im.copy()
+    copy.thumbnail((int(w * pad_ratio), int(h * pad_ratio)), Image.Resampling.LANCZOS)
+    x = (w - copy.width) // 2
+    y = (h - copy.height) // 2
+    canvas.alpha_composite(copy, (x, y))
+    return canvas
+
+fit_on_canvas(img, (240, 80), None, 0.88).save(os.path.join(out_dir, "watermark.png"))
+fit_on_canvas(img, (48, 48), None, 0.90).save(os.path.join(out_dir, "favicon.ico"), sizes=[(16,16),(32,32),(48,48)])
+fit_on_canvas(img, (180, 180), bg, 0.68).save(os.path.join(out_dir, "apple-touch-icon.png"))
+fit_on_canvas(img, (192, 192), bg, 0.68).save(os.path.join(out_dir, "logo-192.png"))
+fit_on_canvas(img, (512, 512), bg, 0.66).save(os.path.join(out_dir, "logo-512.png"))
+fit_on_canvas(img, (1200, 630), bg, 0.45).save(os.path.join(out_dir, "og-preview.png"))
+print("[resize-logo] Python Pillow successfully generated all 6 logo sizes.")
+PYEOF
+else
+  echo "[resize-logo] Neither ImageMagick nor Python Pillow found; copying source logo directly."
+  cp "\${RAW_FILE}" "\${OUT_DIR}/watermark.png"
+fi
+`;
+}
+
+function generateDockerCompose(config: StarMeetConfig): string {
+  const jibriBlock = config.features.enableRecording
+    ? `
+  jibri:
+    image: jitsi/jibri:stable
+    restart: unless-stopped
+    profiles: ["recording"]
+    volumes:
+      - \${CONFIG}/jibri:/config:Z
+      - ./recordings:/config/recordings:Z
+    cap_add:
+      - SYS_ADMIN
+      - NET_BIND_SERVICE
+    devices:
+      - /dev/snd:/dev/snd
+    environment:
+      - XMPP_AUTH_DOMAIN=auth.meet.jitsi
+      - XMPP_DOMAIN=meet.jitsi
+      - XMPP_INTERNAL_MUC_DOMAIN=internal-muc.meet.jitsi
+      - XMPP_MUC_DOMAIN=muc.meet.jitsi
+      - XMPP_RECORDER_DOMAIN=recorder.meet.jitsi
+      - JIBRI_XMPP_USER=jibri
+      - JIBRI_XMPP_PASSWORD=\${JIBRI_XMPP_PASSWORD}
+      - JIBRI_RECORDER_USER=recorder
+      - JIBRI_RECORDER_PASSWORD=\${JIBRI_RECORDER_PASSWORD}
+      - TZ=\${TZ}
+    networks:
+      meet.jitsi:
+`
+    : '';
+
+  return `# ==============================================================================
+# StarMeet — Custom Jitsi Meet Docker Compose Stack
+# Repository: https://github.com/${config.repoOwner}/${config.repoName}
+# Ports: HTTP=\${HTTP_PORT:-${config.httpPort}} | HTTPS=\${HTTPS_PORT:-${config.httpsPort}} | JVB=\${JVB_PORT:-${config.jvbPort}}/udp
+# ==============================================================================
+name: starmeet
+
+services:
+  web:
+    image: jitsi/web:stable
+    restart: unless-stopped
+    ports:
+      - "\${HTTP_PORT:-${config.httpPort}}:80"
+      - "\${HTTPS_PORT:-${config.httpsPort}}:443"
+    volumes:
+      - \${CONFIG}/web:/config:Z
+      - \${CONFIG}/web/crontabs:/var/spool/cron/crontabs:Z
+      - \${CONFIG}/transcripts:/usr/share/jitsi-meet/transcripts:Z
+      # Custom StarMeet Branding & Auto-Resized Logo Mounts
+      - ./branding/custom-interface_config.js:/config/interface_config.js:ro
+      - ./branding/custom-config.js:/config/custom-config.js:ro
+      - ./branding/custom.css:/usr/share/jitsi-meet/css/custom.css:ro
+      - ./branding/assets/watermark.png:/usr/share/jitsi-meet/images/watermark.png:ro
+      - ./branding/assets/favicon.ico:/usr/share/jitsi-meet/images/favicon.ico:ro
+      - ./branding/assets/apple-touch-icon.png:/usr/share/jitsi-meet/images/apple-touch-icon.png:ro
+      - ./branding/assets/logo-192.png:/usr/share/jitsi-meet/images/logo-192.png:ro
+    environment:
+      - ENABLE_LETSENCRYPT=\${ENABLE_LETSENCRYPT:-0}
+      - LETSENCRYPT_DOMAIN=\${LETSENCRYPT_DOMAIN:-${config.domain}}
+      - LETSENCRYPT_EMAIL=\${LETSENCRYPT_EMAIL:-${config.adminEmail}}
+      - ENABLE_HTTP_REDIRECT=\${ENABLE_HTTP_REDIRECT:-1}
+      - PUBLIC_URL=\${PUBLIC_URL:-${getPublicMeetUrl(config)}}
+      - XMPP_DOMAIN=meet.jitsi
+      - XMPP_AUTH_DOMAIN=auth.meet.jitsi
+      - XMPP_BOSH_URL_BASE=http://prosody:5280
+      - XMPP_MUC_DOMAIN=muc.meet.jitsi
+      - ENABLE_AUTH=\${ENABLE_AUTH:-${config.features.enableAuth ? 1 : 0}}
+      - ENABLE_GUESTS=\${ENABLE_GUESTS:-${config.features.enableAuth ? 1 : 0}}
+      - ENABLE_LOBBY=\${ENABLE_LOBBY:-${config.features.enableLobby ? 1 : 0}}
+      - DEFAULT_LANGUAGE=\${STARMEET_DEFAULT_LANG:-${config.defaultLanguage}}
+      - TZ=\${TZ:-${config.timezone}}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -kfsS https://localhost:443/ || curl -fsS http://localhost:80/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      meet.jitsi:
+
+  prosody:
+    image: jitsi/prosody:stable
+    restart: unless-stopped
+    expose:
+      - "5222"
+      - "5347"
+      - "5280"
+    volumes:
+      - \${CONFIG}/prosody/config:/config:Z
+      - \${CONFIG}/prosody/prosody-plugins-custom:/prosody-plugins-custom:Z
+    environment:
+      - AUTH_TYPE=\${AUTH_TYPE:-internal}
+      - ENABLE_AUTH=\${ENABLE_AUTH:-${config.features.enableAuth ? 1 : 0}}
+      - ENABLE_GUESTS=\${ENABLE_GUESTS:-${config.features.enableAuth ? 1 : 0}}
+      - ENABLE_LOBBY=\${ENABLE_LOBBY:-${config.features.enableLobby ? 1 : 0}}
+      - XMPP_DOMAIN=meet.jitsi
+      - XMPP_AUTH_DOMAIN=auth.meet.jitsi
+      - XMPP_GUEST_DOMAIN=guest.meet.jitsi
+      - XMPP_MUC_DOMAIN=muc.meet.jitsi
+      - XMPP_INTERNAL_MUC_DOMAIN=internal-muc.meet.jitsi
+      - JICOFO_AUTH_PASSWORD=\${JICOFO_AUTH_PASSWORD}
+      - JVB_AUTH_PASSWORD=\${JVB_AUTH_PASSWORD}
+      - PUBLIC_URL=\${PUBLIC_URL:-${getPublicMeetUrl(config)}}
+      - TZ=\${TZ:-${config.timezone}}
+    networks:
+      meet.jitsi:
+        aliases:
+          - xmpp.meet.jitsi
+
+  jicofo:
+    image: jitsi/jicofo:stable
+    restart: unless-stopped
+    volumes:
+      - \${CONFIG}/jicofo:/config:Z
+    environment:
+      - AUTH_TYPE=\${AUTH_TYPE:-internal}
+      - ENABLE_AUTH=\${ENABLE_AUTH:-${config.features.enableAuth ? 1 : 0}}
+      - XMPP_DOMAIN=meet.jitsi
+      - XMPP_AUTH_DOMAIN=auth.meet.jitsi
+      - XMPP_INTERNAL_MUC_DOMAIN=internal-muc.meet.jitsi
+      - XMPP_MUC_DOMAIN=muc.meet.jitsi
+      - XMPP_SERVER=prosody
+      - JICOFO_AUTH_PASSWORD=\${JICOFO_AUTH_PASSWORD}
+      - TZ=\${TZ:-${config.timezone}}
+    depends_on:
+      - prosody
+    networks:
+      meet.jitsi:
+
+  jvb:
+    image: jitsi/jvb:stable
+    restart: unless-stopped
+    ports:
+      - "\${JVB_PORT:-${config.jvbPort}}:10000/udp"
+    volumes:
+      - \${CONFIG}/jvb:/config:Z
+    environment:
+      - DOCKER_HOST_ADDRESS=\${DOCKER_HOST_ADDRESS:-${config.domain}}
+      - XMPP_AUTH_DOMAIN=auth.meet.jitsi
+      - XMPP_INTERNAL_MUC_DOMAIN=internal-muc.meet.jitsi
+      - XMPP_SERVER=prosody
+      - JVB_AUTH_PASSWORD=\${JVB_AUTH_PASSWORD}
+      - JVB_PORT=\${JVB_PORT:-${config.jvbPort}}
+      - TZ=\${TZ:-${config.timezone}}
+    depends_on:
+      - prosody
+    networks:
+      meet.jitsi:
+${jibriBlock}
+networks:
+  meet.jitsi:
+    driver: bridge
+`;
+}
+
+function generateEnvExample(config: StarMeetConfig): string {
+  const palette = deriveBrandPalette(config.primaryColor);
+  return `# ==============================================================================
+# StarMeet Environment Configuration Template
+# Repository: https://github.com/${config.repoOwner}/${config.repoName}
+# Copy to .env or run ./install.sh to auto-generate strong secrets.
+# ==============================================================================
+
+CONFIG=/opt/starmeet/config
+
+# --- Branding ---
+STARMEET_APP_NAME="${sanitizeEnvValue(config.appName)}"
+STARMEET_SUBTITLE="${sanitizeEnvValue(config.welcomeSubtitle)}"
+STARMEET_PRIMARY_COLOR="${palette.base}"
+STARMEET_THEME_MODE="${config.themeMode}"
+STARMEET_DEFAULT_LANG="${config.defaultLanguage}"
+STARMEET_LOGO_SOURCE="${sanitizeEnvValue(config.logoUrl)}"
+STARMEET_SSL_MODE="${config.sslMode}"
+
+# --- Network & Custom Ports ---
+HTTP_PORT=${config.httpPort}
+HTTPS_PORT=${config.httpsPort}
+JVB_PORT=${config.jvbPort}
+PUBLIC_URL=${getPublicMeetUrl(config)}
+DOCKER_HOST_ADDRESS=${sanitizeEnvValue(config.domain)}
+TZ=${sanitizeEnvValue(config.timezone)}
+
+# --- Complementary Features ---
+ENABLE_AUTH=${config.features.enableAuth ? 1 : 0}
+ENABLE_GUESTS=${config.features.enableAuth ? 1 : 0}
+AUTH_TYPE=internal
+ENABLE_LOBBY=${config.features.enableLobby ? 1 : 0}
+ENABLE_LETSENCRYPT=${config.sslMode === 'letsencrypt' ? 1 : 0}
+LETSENCRYPT_DOMAIN=${sanitizeEnvValue(config.domain)}
+LETSENCRYPT_EMAIL=${sanitizeEnvValue(config.adminEmail)}
+ENABLE_HTTP_REDIRECT=1
+
+# --- Secrets (auto-generated via openssl rand -hex 16 during install.sh) ---
+JICOFO_AUTH_PASSWORD=CHANGE_ME_JICOFO_SECRET
+JVB_AUTH_PASSWORD=CHANGE_ME_JVB_SECRET
+JIGASI_XMPP_PASSWORD=CHANGE_ME_JIGASI_SECRET
+JIBRI_RECORDER_PASSWORD=CHANGE_ME_JIBRI_RECORDER_SECRET
+JIBRI_XMPP_PASSWORD=CHANGE_ME_JIBRI_XMPP_SECRET
+`;
+}
+
+function generateInterfaceConfigJs(config: StarMeetConfig): string {
+  const palette = deriveBrandPalette(config.primaryColor);
+  const safeName = sanitizeJsString(config.appName || 'StarMeet');
+  const bg = config.themeMode === 'dark' ? palette.darkSurface : '#F8FAFC';
+
+  return `// ==============================================================================
+// StarMeet Custom Jitsi Meet Interface Configuration
+// Repository: https://github.com/${config.repoOwner}/${config.repoName}
+// ==============================================================================
+var interfaceConfig = {
+  APP_NAME: '${safeName}',
+  NATIVE_APP_NAME: '${safeName}',
+  PROVIDER_NAME: '${safeName}',
+  DEFAULT_BACKGROUND: '${bg}',
+  DEFAULT_WELCOME_PAGE_LOGO_URL: 'images/watermark.png',
+  DEFAULT_LOGO_URL: 'images/watermark.png',
+  JITSI_WATERMARK_LINK: '${getPublicMeetUrl(config)}',
+  SHOW_JITSI_WATERMARK: ${config.features.hideJitsiWatermark ? 'false' : 'true'},
+  SHOW_WATERMARK_FOR_GUESTS: true,
+  SHOW_BRAND_WATERMARK: true,
+  BRAND_WATERMARK_LINK: '${getPublicMeetUrl(config)}',
+  SHOW_POWERED_BY: false,
+  SHOW_PROMOTIONAL_CLOSE_PAGE: false,
+  GENERATE_ROOMNAMES_ON_WELCOME_PAGE: true,
+  DISPLAY_WELCOME_FOOTER: false,
+  HIDE_INVITE_MORE_HEADER: false,
+  MOBILE_APP_PROMO: false,
+  DISABLE_JOIN_LEAVE_NOTIFICATIONS: false,
+  TOOLBAR_ALWAYS_VISIBLE: false,
+  SETTINGS_SECTIONS: ['devices', 'language', 'moderator', 'profile', 'sounds'],
+};
+`;
+}
+
+function generateCustomConfigJs(config: StarMeetConfig): string {
+  const safeName = sanitizeJsString(config.appName || 'StarMeet');
+  return `// ==============================================================================
+// StarMeet Runtime Config Overrides (Jitsi Meet)
+// Repository: https://github.com/${config.repoOwner}/${config.repoName}
+// ==============================================================================
+config.defaultLanguage = '${config.defaultLanguage}';
+config.prejoinConfig = {
+  enabled: ${config.features.enablePrejoinPage ? 'true' : 'false'},
+  hideDisplayName: false,
+};
+config.disableDeepLinking = true;
+config.disableThirdPartyRequests = true;
+config.enableWelcomePage = true;
+config.enableClosePage = false;
+config.resolution = 720;
+config.constraints = {
+  video: {
+    height: { ideal: 720, max: 1080, min: 240 },
+  },
+};
+config.lobby = {
+  autoKnock: ${config.features.enableLobby ? 'true' : 'false'},
+  enableChat: ${config.features.enableLobby ? 'true' : 'false'},
+};
+config.subject = '${safeName}';
+config.analytics = {
+  disabled: true,
+};
+`;
+}
+
+function generateCustomCss(config: StarMeetConfig): string {
+  const palette = deriveBrandPalette(config.primaryColor);
+  const isDark = config.themeMode === 'dark';
+  const rtlRules = config.features.enablePersianRtl
+    ? `
+/* Persian / RTL Typography & Layout Support */
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700&display=swap');
+
+html[lang^="fa"],
+body.welcome-page {
+  font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif !important;
+}
+`
+    : '';
+
+  return `/* ==============================================================================
+ * StarMeet Custom Branding Stylesheet
+ * Primary Color: ${palette.base} | Theme: ${config.themeMode}
+ * Repository: https://github.com/${config.repoOwner}/${config.repoName}
+ * ============================================================================== */
+${rtlRules}
+:root {
+  --starmeet-primary: ${palette.base};
+  --starmeet-primary-hover: ${palette.hover};
+  --starmeet-primary-active: ${palette.active};
+  --starmeet-on-primary: ${palette.textOnPrimary};
+  --starmeet-surface: ${isDark ? palette.darkSurface : '#F8FAFC'};
+  --starmeet-card: ${isDark ? '#111827' : '#FFFFFF'};
+  --starmeet-text: ${isDark ? '#F8FAFC' : '#0F172A'};
+}
+
+/* Welcome Page Hero Backdrop */
+.welcome .header {
+  background: ${
+    isDark
+      ? `linear-gradient(135deg, ${palette.darkSurface} 0%, ${palette.active} 100%)`
+      : `linear-gradient(135deg, ${palette.softTint} 0%, #FFFFFF 100%)`
+  } !important;
+  color: ${isDark ? '#F8FAFC' : '#0F172A'} !important;
+}
+
+/* Primary Buttons & Call-to-Actions */
+.welcome .welcome-page-button,
+.primary-button,
+[data-testid="prejoin.joinMeeting"],
+button[class*="primary"] {
+  background-color: var(--starmeet-primary) !important;
+  border-color: var(--starmeet-primary) !important;
+  color: var(--starmeet-on-primary) !important;
+  transition: background-color 150ms ease, transform 150ms ease !important;
+}
+
+.welcome .welcome-page-button:hover,
+.primary-button:hover,
+[data-testid="prejoin.joinMeeting"]:hover {
+  background-color: var(--starmeet-primary-hover) !important;
+}
+
+/* Normalized Watermark Placement */
+.watermark.leftwatermark {
+  background-size: contain !important;
+  background-repeat: no-repeat !important;
+  background-position: left center !important;
+  width: 140px !important;
+  height: 46px !important;
+  top: 20px !important;
+  left: 24px !important;
+}
+
+/* Focus Rings & Active Toolbar Highlights */
+.toolbox-button[aria-pressed="true"] .toolbox-icon {
+  background-color: var(--starmeet-primary) !important;
+  color: var(--starmeet-on-primary) !important;
+}
+
+input:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--starmeet-primary) !important;
+  outline-offset: 2px !important;
+}
+`;
+}
+
+function generateBackupSh(config: StarMeetConfig): string {
+  return `#!/usr/bin/env bash
+# ==============================================================================
+# StarMeet Automated Backup Script
+# Repository: https://github.com/${config.repoOwner}/${config.repoName}
+# ==============================================================================
+set -euo pipefail
+
+INSTALL_DIR="\${STARMEET_DIR:-/opt/starmeet}"
+BACKUP_DIR="\${INSTALL_DIR}/backups"
+RETENTION_DAYS=14
+STAMP="\$(date +%Y%m%d-%H%M%S)"
+ARCHIVE="\${BACKUP_DIR}/starmeet-backup-\${STAMP}.tar.gz"
+
+mkdir -p "\${BACKUP_DIR}"
+cd "\${INSTALL_DIR}"
+
+echo "[backup] Archiving .env, branding assets, and Prosody user data..."
+tar -czf "\${ARCHIVE}" \\
+  .env \\
+  branding \\
+  docker-compose.yml \\
+  config/prosody/config/data 2>/dev/null || tar -czf "\${ARCHIVE}" .env branding docker-compose.yml
+
+# Prune old backups beyond retention window
+find "\${BACKUP_DIR}" -type f -name "starmeet-backup-*.tar.gz" -mtime +\${RETENTION_DAYS} -delete 2>/dev/null || true
+
+echo "[OK] Backup saved: \${ARCHIVE} (\$(du -h "\${ARCHIVE}" | cut -f1))"
+`;
+}
+
+function generateSslSetupSh(config: StarMeetConfig): string {
+  return `#!/usr/bin/env bash
+# ==============================================================================
+# StarMeet SSL Setup Helper (Self-Signed or Let's Encrypt)
+# Repository: https://github.com/${config.repoOwner}/${config.repoName}
+# ==============================================================================
+set -euo pipefail
+
+INSTALL_DIR="\${STARMEET_DIR:-/opt/starmeet}"
+source "\${INSTALL_DIR}/.env"
+
+CERT_DIR="\${INSTALL_DIR}/config/web/keys"
+mkdir -p "\${CERT_DIR}"
+
+if [[ "\${STARMEET_SSL_MODE}" == "letsencrypt" ]]; then
+  echo "[ssl] Enabling Let's Encrypt in Jitsi Web container for \${LETSENCRYPT_DOMAIN}..."
+  sed -i 's/^ENABLE_LETSENCRYPT=.*/ENABLE_LETSENCRYPT=1/' "\${INSTALL_DIR}/.env"
+  docker compose --project-directory "\${INSTALL_DIR}" up -d --force-recreate web
+  echo "[OK] Let's Encrypt certificate provisioning triggered."
+else
+  echo "[ssl] Generating 365-day self-signed TLS certificate for \${DOCKER_HOST_ADDRESS}..."
+  openssl req -x509 -nodes -days 365 -newkey rsa:2048 \\
+    -keyout "\${CERT_DIR}/cert.key" \\
+    -out "\${CERT_DIR}/cert.crt" \\
+    -subj "/CN=\${DOCKER_HOST_ADDRESS}/O=\${STARMEET_APP_NAME}"
+  docker compose --project-directory "\${INSTALL_DIR}" restart web
+  echo "[OK] Self-signed TLS certificate installed in \${CERT_DIR}."
+fi
+`;
+}
+
+function generateNginxProxyConf(config: StarMeetConfig): string {
+  const domain = sanitizeEnvValue(config.domain) || 'meet.example.com';
+  return `# ==============================================================================
+# StarMeet Nginx Reverse Proxy Configuration
+# Forwards standard 443 HTTPS traffic to StarMeet custom port ${config.httpsPort}
+# Place in /etc/nginx/sites-available/starmeet.conf and symlink to sites-enabled
+# ==============================================================================
+server {
+    listen 80;
+    server_name ${domain};
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name ${domain};
+
+    ssl_certificate     /etc/letsencrypt/live/${domain}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${domain}/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    client_max_body_size 50M;
+
+    location / {
+        proxy_pass https://127.0.0.1:${config.httpsPort};
+        proxy_ssl_verify off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 900s;
+    }
+
+    # XMPP & Colibri WebSockets
+    location ~ ^/(xmpp-websocket|colibri-ws) {
+        proxy_pass https://127.0.0.1:${config.httpsPort};
+        proxy_ssl_verify off;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        tcp_nodelay on;
+    }
+}
+`;
+}
+
+function generateUninstallSh(config: StarMeetConfig): string {
+  return `#!/usr/bin/env bash
+# ==============================================================================
+# StarMeet Clean Uninstaller
+# Repository: https://github.com/${config.repoOwner}/${config.repoName}
+# ==============================================================================
+set -euo pipefail
+
+INSTALL_DIR="\${STARMEET_DIR:-/opt/starmeet}"
+BIN_PATH="/usr/local/bin/starmeet"
+
+read -rp "Are you sure you want to completely remove StarMeet? [y/N]: " confirm
+if [[ "\${confirm,,}" != "y" ]]; then
+  echo "Aborted."
+  exit 0
+fi
+
+if [[ -d "\${INSTALL_DIR}" ]]; then
+  read -rp "Create a final backup before deleting? [Y/n]: " do_bak
+  if [[ "\${do_bak,,}" != "n" && -x "\${INSTALL_DIR}/scripts/backup.sh" ]]; then
+    bash "\${INSTALL_DIR}/scripts/backup.sh" || true
+    cp -a "\${INSTALL_DIR}/backups" "/root/starmeet-final-backups" 2>/dev/null || true
+    echo "Final backup copied to /root/starmeet-final-backups"
+  fi
+  docker compose --project-directory "\${INSTALL_DIR}" down --volumes --remove-orphans || true
+  rm -rf "\${INSTALL_DIR}"
+fi
+
+rm -f "\${BIN_PATH}"
+(crontab -l 2>/dev/null | grep -v "starmeet/scripts/backup.sh") | crontab - 2>/dev/null || true
+
+echo "[OK] StarMeet and its CLI have been removed cleanly."
+`;
+}
+
+function generateReadme(config: StarMeetConfig): string {
+  const repoFull = `${config.repoOwner}/${config.repoName}`;
+  const palette = deriveBrandPalette(config.primaryColor);
+  return `# ${config.appName} — Custom Jitsi Meet Installer & CLI
+
+نصب‌کننده خودکار و قابل سفارشی‌سازی **Jitsi Meet** برای ریپازیتوری [\`github.com/${repoFull}\`](https://github.com/${repoFull}).
+
+در مراحل نصب، اسکریپت به صورت تعاملی **نام میت**، **آدرس یا فایل لوگو**، **رنگ اصلی برند**، **دامنه/IP** و **پورت‌های دلخواه** را دریافت می‌کند، ابعاد لوگو را به صورت خودکار در ۶ سایز استاندارد Jitsi اصلاح می‌کند و دستور مدیریتی \`starmeet\` را روی سیستم نصب می‌کند.
+
+---
+
+## نصب سریع با یک دستور (Quick Install)
+
+\`\`\`bash
+curl -fsSL https://raw.githubusercontent.com/${repoFull}/main/install.sh | sudo bash
+\`\`\`
+
+یا کلون مستقیم ریپازیتوری:
+
+\`\`\`bash
+git clone https://github.com/${repoFull}.git
+cd ${config.repoName}
+sudo bash install.sh
+\`\`\`
+
+---
+
+## تنظیمات فعلی این نسخه
+
+| پارامتر | مقدار پیش‌فرض |
+| :--- | :--- |
+| **نام سرویس (Meet Name)** | \`${config.appName}\` |
+| **رنگ اصلی (Primary Color)** | \`${palette.base}\` (${config.themeMode} mode) |
+| **دامنه / آدرس سرور** | \`${config.domain}\` |
+| **پورت HTTP** | \`${config.httpPort}\` |
+| **پورت HTTPS** | \`${config.httpsPort}\` |
+| **پورت مدیا JVB (UDP)** | \`${config.jvbPort}\` |
+| **احراز هویت میزبان (Prosody Auth)** | ${config.features.enableAuth ? 'فعال' : 'غیرفعال'} |
+| **اتاق انتظار (Lobby)** | ${config.features.enableLobby ? 'فعال' : 'غیرفعال'} |
+| **فایروال خودکار UFW** | ${config.features.enableFirewallUfw ? 'فعال' : 'غیرفعال'} |
+
+---
+
+## دستورات مدیریت سرویس (\`starmeet\` CLI)
+
+پس از نصب، از هر مسیر در سرور می‌توانید سرویس را کنترل کنید:
+
+| دستور | عملکرد |
+| :--- | :--- |
+| \`starmeet start\` | روشن کردن تمام کانتینرهای Jitsi Meet |
+| \`starmeet stop\` | خاموش کردن امن سرویس‌ها |
+| \`starmeet restart\` | راه‌اندازی مجدد سرویس‌ها |
+| \`starmeet status\` | نمایش وضعیت کانتینرها، آدرس و پورت‌های فعال |
+| \`starmeet logs [service]\` | نمایش لاگ زنده (\`web\`, \`prosody\`, \`jicofo\`, \`jvb\`) |
+| \`starmeet rebrand\` | تغییر نام میت، لوگو (با ریسایز خودکار) و رنگ اصلی بدون نصب مجدد |
+| \`starmeet port <http> <https> [udp]\` | تغییر پورت‌های اجرا و به‌روزرسانی فایروال |
+| \`starmeet user add <name>\` | ساخت کاربر میزبان (Moderator) برای ساخت اتاق |
+| \`starmeet user del <name>\` | حذف کاربر میزبان |
+| \`starmeet user list\` | مشاهده لیست کاربران میزبان |
+| \`starmeet backup\` | تهیه نسخه پشتیبان فشرده از تنظیمات و برندینگ |
+| \`starmeet restore <file>\` | بازیابی نسخه پشتیبان |
+| \`starmeet ssl\` | صدور یا تمدید گواهی SSL |
+| \`starmeet doctor\` | عیب‌یابی خودکار Docker، پورت‌ها، دیسک و فایل‌ها |
+| \`starmeet update\` | به‌روزرسانی ایمیج‌های Jitsi و ریپازیتوری |
+| \`starmeet uninstall\` | حذف کامل سرویس همراه با امکان بکاپ نهایی |
+
+---
+
+## تنظیم خودکار ابعاد لوگو (\`scripts/resize-logo.sh\`)
+
+اسکریپت \`resize-logo.sh\` هر تصویر PNG، SVG، JPG یا WebP را از لینک اینترنتی یا فایل محلی دریافت، حاشیه‌های اضافی را برش (Trim) و با حفظ نسبت تصویر به خروجی‌های زیر تبدیل می‌کند:
+
+- \`watermark.png\` — \`240×80\` (شفاف برای داخل جلسه)
+- \`favicon.ico\` — چندسایزه \`16×16 / 32×32 / 48×48\`
+- \`apple-touch-icon.png\` — \`180×180\`
+- \`logo-192.png\` و \`logo-512.png\` — آیکون‌های PWA
+- \`og-preview.png\` — \`1200×630\` (پیش‌نمایش لینک اشتراک‌گذاری)
+
+---
+
+## انتشار روی گیت‌هاب (\`github.com/${repoFull}\`)
+
+\`\`\`bash
+git init
+git branch -M main
+git add .
+git commit -m "Initial release of StarMeet Jitsi Meet installer"
+git remote add origin https://github.com/${repoFull}.git
+git push -u origin main
+\`\`\`
+`;
+}
+
+function generateGitignore(): string {
+  return `.env
+config/
+backups/
+recordings/
+*.bak
+.DS_Store
+`;
+}
+
+function generateLicense(owner: string): string {
+  const year = new Date().getFullYear();
+  return `MIT License
+
+Copyright (c) ${year} ${owner}
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+`;
+}
+
+export function generateRepositoryFiles(config: StarMeetConfig): RepoFile[] {
+  return [
+    {
+      path: 'install.sh',
+      language: 'bash',
+      executable: true,
+      description: 'اسکریپت نصب تعاملی Jitsi Meet (دریافت اسم، لوگو، رنگ، پورت و نصب CLI)',
+      content: generateInstallSh(config),
+    },
+    {
+      path: 'bin/starmeet',
+      language: 'bash',
+      executable: true,
+      description: 'دستور مدیریتی سراسری (start, stop, restart, status, rebrand, port, user, backup, doctor)',
+      content: generateCliBin(config),
+    },
+    {
+      path: 'scripts/resize-logo.sh',
+      language: 'bash',
+      executable: true,
+      description: 'موتور دانلود و تغییر سایز خودکار لوگو به ۶ سایز استاندارد Jitsi',
+      content: generateResizeLogoSh(config),
+    },
+    {
+      path: 'docker-compose.yml',
+      language: 'yaml',
+      description: 'استک کامل Docker شامل web، prosody، jicofo، jvb و پورت‌های سفارشی',
+      content: generateDockerCompose(config),
+    },
+    {
+      path: '.env.example',
+      language: 'env',
+      description: 'الگوی متغیرهای محیطی، پورت‌ها و رمزهای امنیتی',
+      content: generateEnvExample(config),
+    },
+    {
+      path: 'branding/custom-interface_config.js',
+      language: 'javascript',
+      description: 'تنظیمات برندینگ نام میت، واترمارک و صفحه خوش‌آمدگویی',
+      content: generateInterfaceConfigJs(config),
+    },
+    {
+      path: 'branding/custom-config.js',
+      language: 'javascript',
+      description: 'تنظیمات زبان پیش‌فرض، صفحه پیش‌ورود، لابی و کیفیت ویدیو',
+      content: generateCustomConfigJs(config),
+    },
+    {
+      path: 'branding/custom.css',
+      language: 'css',
+      description: 'استایل اختصاصی رنگ اصلی، تم تیره/روشن و فونت فارسی RTL',
+      content: generateCustomCss(config),
+    },
+    {
+      path: 'scripts/backup.sh',
+      language: 'bash',
+      executable: true,
+      description: 'اسکریپت بکاپ‌گیری زمان‌بندی‌شده با نگهداری ۱۴ روزه',
+      content: generateBackupSh(config),
+    },
+    {
+      path: 'scripts/ssl-setup.sh',
+      language: 'bash',
+      executable: true,
+      description: 'صدور و تمدید گواهی SSL (Let’s Encrypt یا Self-Signed)',
+      content: generateSslSetupSh(config),
+    },
+    {
+      path: 'nginx/starmeet-proxy.conf',
+      language: 'nginx',
+      description: 'تنظیمات Reverse Proxy انجین‌اکس همراه با WebSocket برای پورت اختصاصی',
+      content: generateNginxProxyConf(config),
+    },
+    {
+      path: 'assets/default-logo.svg',
+      language: 'text',
+      description: 'لوگوی برداری پیش‌فرض در رنگ انتخابی (پشتیبان زمانی که آدرس لوگو وارد نشود)',
+      content: buildDefaultLogoSvg(config.appName, config.primaryColor),
+    },
+    {
+      path: 'uninstall.sh',
+      language: 'bash',
+      executable: true,
+      description: 'حذف کامل سرویس، کانتینرها و دستور starmeet همراه با بکاپ اختیاری',
+      content: generateUninstallSh(config),
+    },
+    {
+      path: 'README.md',
+      language: 'markdown',
+      description: 'مستندات کامل ریپازیتوری github.com/arimakomi/starmeet',
+      content: generateReadme(config),
+    },
+    {
+      path: '.gitignore',
+      language: 'text',
+      description: 'مستثنی کردن .env، بکاپ‌ها و داده‌های محلی از Git',
+      content: generateGitignore(),
+    },
+    {
+      path: 'LICENSE',
+      language: 'text',
+      description: 'مجوز متن‌باز MIT',
+      content: generateLicense(config.repoOwner),
+    },
+  ];
+}
