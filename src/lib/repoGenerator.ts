@@ -225,7 +225,11 @@ prompt_value() {
   local var_name="$3"
   local input=""
   printf "\${C_BOLD}%s\${C_RESET} [%s]: " "\${label}" "\${default_val}"
-  read -r input || true
+  if [[ -r /dev/tty ]]; then
+    read -r input </dev/tty || true
+  else
+    read -r input || true
+  fi
   if [[ -z "\${input}" ]]; then
     printf -v "\${var_name}" '%s' "\${default_val}"
   else
@@ -384,15 +388,97 @@ apply_branding_and_logo() {
     "\${PRIMARY_COLOR}" \\
     "\${APP_NAME}"
 
-  info "Writing custom Jitsi Meet branding configuration..."
-  sed -i.bak \\
-    -e "s|__APP_NAME__|\${APP_NAME}|g" \\
-    -e "s|__PRIMARY_COLOR__|\${PRIMARY_COLOR}|g" \\
-    "\${INSTALL_DIR}/branding/custom-interface_config.js" 2>/dev/null || true
+  local public_url="https://\${PUBLIC_DOMAIN}:\${HTTPS_PORT}"
+  if [[ "\${HTTPS_PORT}" == "443" || "\${SSL_MODE}" == "reverse-proxy" ]]; then
+    public_url="https://\${PUBLIC_DOMAIN}"
+  fi
 
-  sed -i.bak \\
-    -e "s|__PRIMARY_COLOR__|\${PRIMARY_COLOR}|g" \\
-    "\${INSTALL_DIR}/branding/custom.css" 2>/dev/null || true
+  local bg_color="#0F172A"
+  local card_color="#111827"
+  local text_color="#F8FAFC"
+  if [[ "\${THEME_MODE}" == "light" ]]; then
+    bg_color="#F8FAFC"
+    card_color="#FFFFFF"
+    text_color="#0F172A"
+  fi
+
+  local safe_app_js="\${APP_NAME//\\'/\\\\\\'}"
+  local lobby_bool="false"
+  [[ "\${ENABLE_LOBBY_YN,,}" == "y" ]] && lobby_bool="true"
+
+  info "Writing custom Jitsi Meet branding files for '\${APP_NAME}' (\${PRIMARY_COLOR})..."
+  cat > "\${INSTALL_DIR}/branding/custom-interface_config.js" <<EOF
+interfaceConfig.APP_NAME = '\${safe_app_js}';
+interfaceConfig.NATIVE_APP_NAME = '\${safe_app_js}';
+interfaceConfig.PROVIDER_NAME = '\${safe_app_js}';
+interfaceConfig.DEFAULT_BACKGROUND = '\${bg_color}';
+interfaceConfig.DEFAULT_WELCOME_PAGE_LOGO_URL = 'images/watermark.png';
+interfaceConfig.DEFAULT_LOGO_URL = 'images/watermark.png';
+interfaceConfig.JITSI_WATERMARK_LINK = '\${public_url}';
+interfaceConfig.BRAND_WATERMARK_LINK = '\${public_url}';
+interfaceConfig.SHOW_JITSI_WATERMARK = false;
+interfaceConfig.SHOW_WATERMARK_FOR_GUESTS = true;
+interfaceConfig.SHOW_BRAND_WATERMARK = true;
+interfaceConfig.SHOW_POWERED_BY = false;
+interfaceConfig.SHOW_PROMOTIONAL_CLOSE_PAGE = false;
+interfaceConfig.MOBILE_APP_PROMO = false;
+EOF
+
+  cat > "\${INSTALL_DIR}/branding/custom-config.js" <<EOF
+config.defaultLanguage = '\${DEFAULT_LANG_VAL}';
+config.subject = '\${safe_app_js}';
+config.disableDeepLinking = true;
+config.disableThirdPartyRequests = true;
+config.enableWelcomePage = true;
+config.enableClosePage = false;
+config.prejoinConfig = { enabled: true, hideDisplayName: false };
+config.lobby = { autoKnock: \${lobby_bool}, enableChat: \${lobby_bool} };
+config.analytics = { disabled: true };
+EOF
+
+  cat > "\${INSTALL_DIR}/branding/custom.css" <<EOF
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700&display=swap');
+:root {
+  --starmeet-primary: \${PRIMARY_COLOR};
+  --starmeet-surface: \${bg_color};
+  --starmeet-card: \${card_color};
+  --starmeet-text: \${text_color};
+}
+html[lang^="fa"], body.welcome-page {
+  font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif !important;
+}
+.welcome .header {
+  background: linear-gradient(135deg, var(--starmeet-surface) 0%, var(--starmeet-primary) 160%) !important;
+  color: var(--starmeet-text) !important;
+}
+.welcome .welcome-page-button,
+.primary-button,
+[data-testid="prejoin.joinMeeting"] {
+  background-color: var(--starmeet-primary) !important;
+  border-color: var(--starmeet-primary) !important;
+  color: #FFFFFF !important;
+}
+.watermark.leftwatermark {
+  background-size: contain !important;
+  background-repeat: no-repeat !important;
+  background-position: left center !important;
+  width: 140px !important;
+  height: 46px !important;
+}
+.toolbox-button[aria-pressed="true"] .toolbox-icon {
+  background-color: var(--starmeet-primary) !important;
+}
+EOF
+
+  cat > "\${INSTALL_DIR}/branding/head.html" <<EOF
+<title>\${APP_NAME}</title>
+<meta property="og:title" content="\${APP_NAME}" />
+<meta property="og:description" content="\${WELCOME_SUBTITLE}" />
+<meta property="og:image" content="images/og-preview.png" />
+<link rel="icon" type="image/x-icon" href="images/favicon.ico" />
+<link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
+<link rel="stylesheet" href="css/custom.css" />
+EOF
 
   ok "Branding and resized logos applied."
 }
@@ -428,7 +514,11 @@ install_cli_and_start() {
     info "Host Authentication is enabled. Create your first moderator account:"
     prompt_value "Moderator Username" "admin" MOD_USER
     printf "Moderator Password: "
-    read -rs MOD_PASS
+    if [[ -r /dev/tty ]]; then
+      read -rs MOD_PASS </dev/tty || true
+    else
+      read -rs MOD_PASS || true
+    fi
     printf "\\n"
     if [[ -n "\${MOD_PASS}" ]]; then
       sleep 3
@@ -622,9 +712,13 @@ cmd_rebrand() {
   update_env_key "STARMEET_LOGO_SOURCE" "\\"\${new_logo}\\""
   update_env_key "STARMEET_PRIMARY_COLOR" "\\"\${new_color}\\""
 
-  sed -i -E "s|(APP_NAME: ')[^']*'|\\1\${new_name}'|" "\${INSTALL_DIR}/branding/custom-interface_config.js"
-  sed -i -E "s|(NATIVE_APP_NAME: ')[^']*'|\\1\${new_name}'|" "\${INSTALL_DIR}/branding/custom-interface_config.js"
+  sed -i -E "s|(interfaceConfig\\.APP_NAME = ')[^']*'|\\1\${new_name}'|" "\${INSTALL_DIR}/branding/custom-interface_config.js"
+  sed -i -E "s|(interfaceConfig\\.NATIVE_APP_NAME = ')[^']*'|\\1\${new_name}'|" "\${INSTALL_DIR}/branding/custom-interface_config.js"
+  sed -i -E "s|(interfaceConfig\\.PROVIDER_NAME = ')[^']*'|\\1\${new_name}'|" "\${INSTALL_DIR}/branding/custom-interface_config.js"
   sed -i -E "s|(--starmeet-primary: )#[0-9a-fA-F]{6};|\\1\${new_color};|" "\${INSTALL_DIR}/branding/custom.css"
+  if [[ -f "\${INSTALL_DIR}/branding/head.html" ]]; then
+    sed -i -E "s|<title>.*</title>|<title>\${new_name}</title>|" "\${INSTALL_DIR}/branding/head.html"
+  fi
 
   compose restart web
   ok "Rebranding applied for \${new_name} (\${new_color})."
@@ -846,8 +940,10 @@ fit_on_canvas(img, (1200, 630), bg, 0.45).save(os.path.join(out_dir, "og-preview
 print("[resize-logo] Python Pillow successfully generated all 6 logo sizes.")
 PYEOF
 else
-  echo "[resize-logo] Neither ImageMagick nor Python Pillow found; copying source logo directly."
-  cp "\${RAW_FILE}" "\${OUT_DIR}/watermark.png"
+  echo "[resize-logo] Neither ImageMagick nor Python Pillow found; populating required asset filenames."
+  for target in watermark.png favicon.ico apple-touch-icon.png logo-192.png logo-512.png og-preview.png; do
+    cp "\${RAW_FILE}" "\${OUT_DIR}/\${target}"
+  done
 fi
 `;
 }
@@ -902,13 +998,15 @@ services:
       - \${CONFIG}/web/crontabs:/var/spool/cron/crontabs:Z
       - \${CONFIG}/transcripts:/usr/share/jitsi-meet/transcripts:Z
       # Custom StarMeet Branding & Auto-Resized Logo Mounts
-      - ./branding/custom-interface_config.js:/config/interface_config.js:ro
+      - ./branding/custom-interface_config.js:/config/custom-interface_config.js:ro
       - ./branding/custom-config.js:/config/custom-config.js:ro
       - ./branding/custom.css:/usr/share/jitsi-meet/css/custom.css:ro
+      - ./branding/head.html:/usr/share/jitsi-meet/head.html:ro
       - ./branding/assets/watermark.png:/usr/share/jitsi-meet/images/watermark.png:ro
       - ./branding/assets/favicon.ico:/usr/share/jitsi-meet/images/favicon.ico:ro
       - ./branding/assets/apple-touch-icon.png:/usr/share/jitsi-meet/images/apple-touch-icon.png:ro
       - ./branding/assets/logo-192.png:/usr/share/jitsi-meet/images/logo-192.png:ro
+      - ./branding/assets/og-preview.png:/usr/share/jitsi-meet/images/og-preview.png:ro
     environment:
       - ENABLE_LETSENCRYPT=\${ENABLE_LETSENCRYPT:-0}
       - LETSENCRYPT_DOMAIN=\${LETSENCRYPT_DOMAIN:-${config.domain}}
@@ -990,6 +1088,7 @@ services:
       - \${CONFIG}/jvb:/config:Z
     environment:
       - DOCKER_HOST_ADDRESS=\${DOCKER_HOST_ADDRESS:-${config.domain}}
+      - JVB_ADVERTISE_IPS=\${DOCKER_HOST_ADDRESS:-${config.domain}}
       - XMPP_AUTH_DOMAIN=auth.meet.jitsi
       - XMPP_INTERNAL_MUC_DOMAIN=internal-muc.meet.jitsi
       - XMPP_SERVER=prosody
@@ -1062,28 +1161,26 @@ function generateInterfaceConfigJs(config: StarMeetConfig): string {
 // StarMeet Custom Jitsi Meet Interface Configuration
 // Repository: https://github.com/${config.repoOwner}/${config.repoName}
 // ==============================================================================
-var interfaceConfig = {
-  APP_NAME: '${safeName}',
-  NATIVE_APP_NAME: '${safeName}',
-  PROVIDER_NAME: '${safeName}',
-  DEFAULT_BACKGROUND: '${bg}',
-  DEFAULT_WELCOME_PAGE_LOGO_URL: 'images/watermark.png',
-  DEFAULT_LOGO_URL: 'images/watermark.png',
-  JITSI_WATERMARK_LINK: '${getPublicMeetUrl(config)}',
-  SHOW_JITSI_WATERMARK: ${config.features.hideJitsiWatermark ? 'false' : 'true'},
-  SHOW_WATERMARK_FOR_GUESTS: true,
-  SHOW_BRAND_WATERMARK: true,
-  BRAND_WATERMARK_LINK: '${getPublicMeetUrl(config)}',
-  SHOW_POWERED_BY: false,
-  SHOW_PROMOTIONAL_CLOSE_PAGE: false,
-  GENERATE_ROOMNAMES_ON_WELCOME_PAGE: true,
-  DISPLAY_WELCOME_FOOTER: false,
-  HIDE_INVITE_MORE_HEADER: false,
-  MOBILE_APP_PROMO: false,
-  DISABLE_JOIN_LEAVE_NOTIFICATIONS: false,
-  TOOLBAR_ALWAYS_VISIBLE: false,
-  SETTINGS_SECTIONS: ['devices', 'language', 'moderator', 'profile', 'sounds'],
-};
+interfaceConfig.APP_NAME = '${safeName}';
+interfaceConfig.NATIVE_APP_NAME = '${safeName}';
+interfaceConfig.PROVIDER_NAME = '${safeName}';
+interfaceConfig.DEFAULT_BACKGROUND = '${bg}';
+interfaceConfig.DEFAULT_WELCOME_PAGE_LOGO_URL = 'images/watermark.png';
+interfaceConfig.DEFAULT_LOGO_URL = 'images/watermark.png';
+interfaceConfig.JITSI_WATERMARK_LINK = '${getPublicMeetUrl(config)}';
+interfaceConfig.BRAND_WATERMARK_LINK = '${getPublicMeetUrl(config)}';
+interfaceConfig.SHOW_JITSI_WATERMARK = ${config.features.hideJitsiWatermark ? 'false' : 'true'};
+interfaceConfig.SHOW_WATERMARK_FOR_GUESTS = true;
+interfaceConfig.SHOW_BRAND_WATERMARK = true;
+interfaceConfig.SHOW_POWERED_BY = false;
+interfaceConfig.SHOW_PROMOTIONAL_CLOSE_PAGE = false;
+interfaceConfig.GENERATE_ROOMNAMES_ON_WELCOME_PAGE = true;
+interfaceConfig.DISPLAY_WELCOME_FOOTER = false;
+interfaceConfig.HIDE_INVITE_MORE_HEADER = false;
+interfaceConfig.MOBILE_APP_PROMO = false;
+interfaceConfig.DISABLE_JOIN_LEAVE_NOTIFICATIONS = false;
+interfaceConfig.TOOLBAR_ALWAYS_VISIBLE = false;
+interfaceConfig.SETTINGS_SECTIONS = ['devices', 'language', 'moderator', 'profile', 'sounds'];
 `;
 }
 
@@ -1530,6 +1627,19 @@ export function generateRepositoryFiles(config: StarMeetConfig): RepoFile[] {
       language: 'css',
       description: 'استایل اختصاصی رنگ اصلی، تم تیره/روشن و فونت فارسی RTL',
       content: generateCustomCss(config),
+    },
+    {
+      path: 'branding/head.html',
+      language: 'text',
+      description: 'تزریق خودکار custom.css، عنوان سایت، favicon و کارت OpenGraph در Jitsi Meet',
+      content: `<title>${sanitizeEnvValue(config.appName)}</title>
+<meta property="og:title" content="${sanitizeEnvValue(config.appName)}" />
+<meta property="og:description" content="${sanitizeEnvValue(config.welcomeSubtitle)}" />
+<meta property="og:image" content="images/og-preview.png" />
+<link rel="icon" type="image/x-icon" href="images/favicon.ico" />
+<link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
+<link rel="stylesheet" href="css/custom.css" />
+`,
     },
     {
       path: 'scripts/backup.sh',

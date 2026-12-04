@@ -1,0 +1,69 @@
+/* ==============================================================================
+ * StarMeet Custom Branding Stylesheet
+ * Primary Color: #2563EB | Theme: dark
+ * Repository: https://github.com/arimakomi/starmeet
+ * ============================================================================== */
+
+/* Persian / RTL Typography & Layout Support */
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700&display=swap');
+
+html[lang^="fa"],
+body.welcome-page {
+  font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif !important;
+}
+
+:root {
+  --starmeet-primary: #2563EB;
+  --starmeet-primary-hover: #1F53C5;
+  --starmeet-primary-active: #1B47A9;
+  --starmeet-on-primary: #FFFFFF;
+  --starmeet-surface: #0F1C3C;
+  --starmeet-card: #111827;
+  --starmeet-text: #F8FAFC;
+}
+
+/* Welcome Page Hero Backdrop */
+.welcome .header {
+  background: linear-gradient(135deg, #0F1C3C 0%, #1B47A9 100%) !important;
+  color: #F8FAFC !important;
+}
+
+/* Primary Buttons & Call-to-Actions */
+.welcome .welcome-page-button,
+.primary-button,
+[data-testid="prejoin.joinMeeting"],
+button[class*="primary"] {
+  background-color: var(--starmeet-primary) !important;
+  border-color: var(--starmeet-primary) !important;
+  color: var(--starmeet-on-primary) !important;
+  transition: background-color 150ms ease, transform 150ms ease !important;
+}
+
+.welcome .welcome-page-button:hover,
+.primary-button:hover,
+[data-testid="prejoin.joinMeeting"]:hover {
+  background-color: var(--starmeet-primary-hover) !important;
+}
+
+/* Normalized Watermark Placement */
+.watermark.leftwatermark {
+  background-size: contain !important;
+  background-repeat: no-repeat !important;
+  background-position: left center !important;
+  width: 140px !important;
+  height: 46px !important;
+  top: 20px !important;
+  left: 24px !important;
+}
+
+/* Focus Rings & Active Toolbar Highlights */
+.toolbox-button[aria-pressed="true"] .toolbox-icon {
+  background-color: var(--starmeet-primary) !important;
+  color: var(--starmeet-on-primary) !important;
+}
+
+input:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--starmeet-primary) !important;
+  outline-offset: 2px !important;
+}

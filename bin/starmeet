@@ -1,0 +1,274 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# starmeet — Management CLI for Custom Jitsi Meet
+# Repository: https://github.com/arimakomi/starmeet
+# ==============================================================================
+set -euo pipefail
+
+INSTALL_DIR="${STARMEET_DIR:-/opt/starmeet}"
+ENV_FILE="${INSTALL_DIR}/.env"
+
+C_RESET='\033[0m'
+C_BOLD='\033[1m'
+C_BLUE='\033[0;34m'
+C_GREEN='\033[0;32m'
+C_AMBER='\033[0;33m'
+C_RED='\033[0;31m'
+
+info() { printf "${C_BLUE}[starmeet]${C_RESET} %s\n" "$1"; }
+ok()   { printf "${C_GREEN}[OK]${C_RESET} %s\n" "$1"; }
+warn() { printf "${C_AMBER}[WARN]${C_RESET} %s\n" "$1"; }
+err()  { printf "${C_RED}[ERR]${C_RESET} %s\n" "$1" >&2; exit 1; }
+
+load_env() {
+  [[ -f "${ENV_FILE}" ]] || err "Configuration not found at ${ENV_FILE}. Run install.sh first."
+  # shellcheck disable=SC1090
+  source "${ENV_FILE}"
+}
+
+compose() {
+  docker compose --project-directory "${INSTALL_DIR}" -f "${INSTALL_DIR}/docker-compose.yml" "$@"
+}
+
+cmd_help() {
+  cat <<EOF
+StarMeet CLI — Custom Jitsi Meet Manager (github.com/arimakomi/starmeet)
+
+Usage:
+  starmeet <command> [options]
+
+Service Controls:
+  start                    Start all Jitsi Meet containers
+  stop                     Stop all Jitsi Meet containers cleanly
+  restart                  Restart all services
+  status                   Show container status, active ports, and URL
+  logs [service]           Stream live logs (web | prosody | jicofo | jvb)
+
+Customization & Network:
+  rebrand                  Update Meet Name, Logo (auto-resized), or Primary Color
+  port <http> <https> [udp] Change exposed HTTP, HTTPS, and JVB UDP ports
+  ssl                      Issue or renew SSL certificate (Let's Encrypt / self-signed)
+
+Host Users (Prosody Auth):
+  user add <user> [pass]   Create a moderator account
+  user del <user>          Remove a moderator account
+  user list                List registered moderator accounts
+
+Maintenance:
+  backup                   Create timestamped backup archive
+  restore <archive.tar.gz> Restore configuration & branding from backup
+  doctor                   Run diagnostics (Docker, ports, UFW, SSL, disk)
+  update                   Pull latest Jitsi images and StarMeet CLI updates
+  uninstall                Remove StarMeet stack cleanly
+EOF
+}
+
+cmd_start() {
+  load_env
+  info "Starting ${STARMEET_APP_NAME:-StarMeet} on ports ${HTTP_PORT}/${HTTPS_PORT}..."
+  compose up -d
+  ok "All services are running. Access: ${PUBLIC_URL}"
+}
+
+cmd_stop() {
+  load_env
+  info "Stopping ${STARMEET_APP_NAME:-StarMeet} services..."
+  compose stop
+  ok "All services stopped."
+}
+
+cmd_restart() {
+  load_env
+  info "Restarting ${STARMEET_APP_NAME:-StarMeet}..."
+  compose restart
+  ok "Restart completed."
+}
+
+cmd_status() {
+  load_env
+  printf "${C_BOLD}Service:${C_RESET}   %s\n" "${STARMEET_APP_NAME:-StarMeet}"
+  printf "${C_BOLD}Public URL:${C_RESET} %s\n" "${PUBLIC_URL}"
+  printf "${C_BOLD}Ports:${C_RESET}     HTTP=%s | HTTPS=%s | JVB=%s/udp\n" "${HTTP_PORT}" "${HTTPS_PORT}" "${JVB_PORT}"
+  printf "${C_BOLD}Primary:${C_RESET}   %s (%s mode)\n\n" "${STARMEET_PRIMARY_COLOR}" "${STARMEET_THEME_MODE}"
+  compose ps --format "table {{.Name}}\t{{.Status}}\t{{.Ports}}"
+}
+
+cmd_logs() {
+  load_env
+  local svc="${1:-}"
+  if [[ -n "${svc}" ]]; then
+    compose logs -f --tail=120 "${svc}"
+  else
+    compose logs -f --tail=80
+  fi
+}
+
+update_env_key() {
+  local key="$1"
+  local val="$2"
+  if grep -q "^${key}=" "${ENV_FILE}"; then
+    sed -i "s|^${key}=.*|${key}=${val}|" "${ENV_FILE}"
+  else
+    printf "%s=%s\n" "${key}" "${val}" >> "${ENV_FILE}"
+  fi
+}
+
+cmd_port() {
+  load_env
+  local new_http="${1:-}"
+  local new_https="${2:-}"
+  local new_jvb="${3:-${JVB_PORT}}"
+
+  [[ "${new_http}" =~ ^[0-9]+$ && "${new_https}" =~ ^[0-9]+$ && "${new_jvb}" =~ ^[0-9]+$ ]] || \
+    err "Usage: starmeet port <http_port> <https_port> [jvb_udp_port]"
+  [[ "${new_http}" != "${new_https}" ]] || err "HTTP and HTTPS ports cannot be identical."
+
+  update_env_key "HTTP_PORT" "${new_http}"
+  update_env_key "HTTPS_PORT" "${new_https}"
+  update_env_key "JVB_PORT" "${new_jvb}"
+
+  local new_url="https://${DOCKER_HOST_ADDRESS}:${new_https}"
+  [[ "${new_https}" == "443" ]] && new_url="https://${DOCKER_HOST_ADDRESS}"
+  update_env_key "PUBLIC_URL" "${new_url}"
+
+  if command -v ufw >/dev/null 2>&1; then
+    ufw allow "${new_http}/tcp" >/dev/null || true
+    ufw allow "${new_https}/tcp" >/dev/null || true
+    ufw allow "${new_jvb}/udp" >/dev/null || true
+  fi
+
+  info "Applying new port mappings (${new_http}, ${new_https}, ${new_jvb}/udp)..."
+  compose up -d --force-recreate web jvb
+  ok "Ports updated! New URL: ${new_url}"
+}
+
+cmd_rebrand() {
+  load_env
+  local new_name new_logo new_color
+  read -rp "New Meet Name [${STARMEET_APP_NAME}]: " new_name
+  new_name="${new_name:-${STARMEET_APP_NAME}}"
+  read -rp "New Logo URL or path [${STARMEET_LOGO_SOURCE}]: " new_logo
+  new_logo="${new_logo:-${STARMEET_LOGO_SOURCE}}"
+  read -rp "New Primary Color Hex [${STARMEET_PRIMARY_COLOR}]: " new_color
+  new_color="${new_color:-${STARMEET_PRIMARY_COLOR}}"
+
+  [[ "${new_color}" =~ ^#[0-9a-fA-F]{6}$ ]] || err "Invalid Hex color (expected #RRGGBB)."
+
+  bash "${INSTALL_DIR}/scripts/resize-logo.sh" "${new_logo}" "${INSTALL_DIR}/branding/assets" "${new_color}" "${new_name}"
+  update_env_key "STARMEET_APP_NAME" "\"${new_name}\""
+  update_env_key "STARMEET_LOGO_SOURCE" "\"${new_logo}\""
+  update_env_key "STARMEET_PRIMARY_COLOR" "\"${new_color}\""
+
+  sed -i -E "s|(interfaceConfig\.APP_NAME = ')[^']*'|\1${new_name}'|" "${INSTALL_DIR}/branding/custom-interface_config.js"
+  sed -i -E "s|(interfaceConfig\.NATIVE_APP_NAME = ')[^']*'|\1${new_name}'|" "${INSTALL_DIR}/branding/custom-interface_config.js"
+  sed -i -E "s|(interfaceConfig\.PROVIDER_NAME = ')[^']*'|\1${new_name}'|" "${INSTALL_DIR}/branding/custom-interface_config.js"
+  sed -i -E "s|(--starmeet-primary: )#[0-9a-fA-F]{6};|\1${new_color};|" "${INSTALL_DIR}/branding/custom.css"
+  if [[ -f "${INSTALL_DIR}/branding/head.html" ]]; then
+    sed -i -E "s|<title>.*</title>|<title>${new_name}</title>|" "${INSTALL_DIR}/branding/head.html"
+  fi
+
+  compose restart web
+  ok "Rebranding applied for ${new_name} (${new_color})."
+}
+
+cmd_user() {
+  load_env
+  local action="${1:-}"
+  shift || true
+  case "${action}" in
+    add)
+      local username="${1:-}"
+      local password="${2:-}"
+      [[ -n "${username}" ]] || err "Usage: starmeet user add <username> [password]"
+      if [[ -z "${password}" ]]; then
+        read -rsp "Password for ${username}: " password
+        printf "\n"
+      fi
+      compose exec -T prosody prosodyctl --config /config/prosody.cfg.lua register "${username}" meet.jitsi "${password}"
+      ok "Moderator user '${username}' created."
+      ;;
+    del|remove)
+      local username="${1:-}"
+      [[ -n "${username}" ]] || err "Usage: starmeet user del <username>"
+      compose exec -T prosody prosodyctl --config /config/prosody.cfg.lua unregister "${username}" meet.jitsi
+      ok "Moderator user '${username}' removed."
+      ;;
+    list)
+      info "Registered Prosody host accounts:"
+      compose exec -T prosody sh -c 'ls -1 /config/data/meet%2ejitsi/accounts/ 2>/dev/null | sed "s/\.dat$//"' || true
+      ;;
+    *)
+      err "Usage: starmeet user <add|del|list>"
+      ;;
+  esac
+}
+
+cmd_backup() {
+  bash "${INSTALL_DIR}/scripts/backup.sh"
+}
+
+cmd_restore() {
+  local archive="${1:-}"
+  [[ -f "${archive}" ]] || err "Backup archive not found: ${archive}"
+  info "Restoring from ${archive}..."
+  compose stop
+  tar -xzf "${archive}" -C "${INSTALL_DIR}"
+  compose up -d
+  ok "Restore completed and services restarted."
+}
+
+cmd_ssl() {
+  bash "${INSTALL_DIR}/scripts/ssl-setup.sh"
+}
+
+cmd_doctor() {
+  load_env
+  info "Running StarMeet diagnostics..."
+  printf "  Docker Engine:   %s\n" "$(docker --version 2>/dev/null || echo 'MISSING')"
+  printf "  Compose Plugin:  %s\n" "$(docker compose version --short 2>/dev/null || echo 'MISSING')"
+  printf "  ImageMagick:     %s\n" "$(command -v convert || command -v magick || echo 'MISSING (using Python fallback)')"
+  printf "  Listening Ports: HTTP=${HTTP_PORT}, HTTPS=${HTTPS_PORT}, JVB=${JVB_PORT}/udp\n"
+  printf "  Disk Free:       %s\n" "$(df -h "${INSTALL_DIR}" | awk 'NR==2{print $4}')"
+  printf "  Assets Present:  %s files in branding/assets\n" "$(find "${INSTALL_DIR}/branding/assets" -type f 2>/dev/null | wc -l)"
+  ok "Diagnostics complete."
+}
+
+cmd_update() {
+  load_env
+  info "Updating StarMeet repository and pulling latest Jitsi images..."
+  if [[ -d "${INSTALL_DIR}/.git" ]]; then
+    git -C "${INSTALL_DIR}" pull --ff-only || warn "Git pull skipped (local modifications detected)."
+  fi
+  compose pull
+  compose up -d
+  ok "Update finished."
+}
+
+cmd_uninstall() {
+  bash "${INSTALL_DIR}/uninstall.sh"
+}
+
+main() {
+  local cmd="${1:-help}"
+  shift || true
+  case "${cmd}" in
+    start)     cmd_start "$@" ;;
+    stop)      cmd_stop "$@" ;;
+    restart)   cmd_restart "$@" ;;
+    status)    cmd_status "$@" ;;
+    logs)      cmd_logs "$@" ;;
+    port)      cmd_port "$@" ;;
+    rebrand)   cmd_rebrand "$@" ;;
+    user)      cmd_user "$@" ;;
+    backup)    cmd_backup "$@" ;;
+    restore)   cmd_restore "$@" ;;
+    ssl)       cmd_ssl "$@" ;;
+    doctor)    cmd_doctor "$@" ;;
+    update)    cmd_update "$@" ;;
+    uninstall) cmd_uninstall "$@" ;;
+    help|-h|--help) cmd_help ;;
+    *) err "Unknown command '${cmd}'. Run 'starmeet help' for usage." ;;
+  esac
+}
+
+main "$@"

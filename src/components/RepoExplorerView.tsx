@@ -89,11 +89,11 @@ git push -u origin main`;
               </h2>
             </div>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 mt-1 tabular-nums">
-              <span>{files.length} فایل آماده انتشار</span>
+              <span>{files.length} فایل آماده انتشار در روت پروژه</span>
               <span aria-hidden="true">·</span>
-              <span>دسترسی اجرایی خودکار (+x) برای اسکریپت‌های لینوکس</span>
+              <span>آماده انتشار مستقیم روی گیت‌هاب بدون نیاز به آپلود دستی</span>
               <span aria-hidden="true">·</span>
-              <span>همگام‌سازی زنده با تنظیمات برندینگ و پورت‌ها</span>
+              <span>دسترسی اجرایی خودکار (+x)</span>
             </div>
           </div>
 
@@ -122,11 +122,11 @@ git push -u origin main`;
           <div className="pt-4 border-t border-slate-200 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs text-slate-600">
-                پس از دانلود فایل ZIP، با دستورات زیر ریپازیتوری را مستقیماً روی{' '}
+                تمام فایل‌های نصب‌کننده در روت همین پروژه قرار داده شده‌اند؛ می‌توانید مستقیم از همین محیط روی{' '}
                 <span className="font-mono text-slate-900" dir="ltr">
                   github.com/{repoFull}
                 </span>{' '}
-                منتشر کنید:
+                پابلیک (Push) کنید یا در صورت دانلود ZIP با دستورات زیر منتشر نمایید:
               </p>
               <button
                 type="button"

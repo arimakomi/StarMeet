@@ -1,0 +1,124 @@
+# ==============================================================================
+# StarMeet — Custom Jitsi Meet Docker Compose Stack
+# Repository: https://github.com/arimakomi/starmeet
+# Ports: HTTP=${HTTP_PORT:-8080} | HTTPS=${HTTPS_PORT:-8443} | JVB=${JVB_PORT:-10000}/udp
+# ==============================================================================
+name: starmeet
+
+services:
+  web:
+    image: jitsi/web:stable
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+      - "${HTTPS_PORT:-8443}:443"
+    volumes:
+      - ${CONFIG}/web:/config:Z
+      - ${CONFIG}/web/crontabs:/var/spool/cron/crontabs:Z
+      - ${CONFIG}/transcripts:/usr/share/jitsi-meet/transcripts:Z
+      # Custom StarMeet Branding & Auto-Resized Logo Mounts
+      - ./branding/custom-interface_config.js:/config/custom-interface_config.js:ro
+      - ./branding/custom-config.js:/config/custom-config.js:ro
+      - ./branding/custom.css:/usr/share/jitsi-meet/css/custom.css:ro
+      - ./branding/head.html:/usr/share/jitsi-meet/head.html:ro
+      - ./branding/assets/watermark.png:/usr/share/jitsi-meet/images/watermark.png:ro
+      - ./branding/assets/favicon.ico:/usr/share/jitsi-meet/images/favicon.ico:ro
+      - ./branding/assets/apple-touch-icon.png:/usr/share/jitsi-meet/images/apple-touch-icon.png:ro
+      - ./branding/assets/logo-192.png:/usr/share/jitsi-meet/images/logo-192.png:ro
+      - ./branding/assets/og-preview.png:/usr/share/jitsi-meet/images/og-preview.png:ro
+    environment:
+      - ENABLE_LETSENCRYPT=${ENABLE_LETSENCRYPT:-0}
+      - LETSENCRYPT_DOMAIN=${LETSENCRYPT_DOMAIN:-meet.example.com}
+      - LETSENCRYPT_EMAIL=${LETSENCRYPT_EMAIL:-admin@example.com}
+      - ENABLE_HTTP_REDIRECT=${ENABLE_HTTP_REDIRECT:-1}
+      - PUBLIC_URL=${PUBLIC_URL:-https://meet.example.com:8443}
+      - XMPP_DOMAIN=meet.jitsi
+      - XMPP_AUTH_DOMAIN=auth.meet.jitsi
+      - XMPP_BOSH_URL_BASE=http://prosody:5280
+      - XMPP_MUC_DOMAIN=muc.meet.jitsi
+      - ENABLE_AUTH=${ENABLE_AUTH:-1}
+      - ENABLE_GUESTS=${ENABLE_GUESTS:-1}
+      - ENABLE_LOBBY=${ENABLE_LOBBY:-1}
+      - DEFAULT_LANGUAGE=${STARMEET_DEFAULT_LANG:-fa}
+      - TZ=${TZ:-Asia/Tehran}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -kfsS https://localhost:443/ || curl -fsS http://localhost:80/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    networks:
+      meet.jitsi:
+
+  prosody:
+    image: jitsi/prosody:stable
+    restart: unless-stopped
+    expose:
+      - "5222"
+      - "5347"
+      - "5280"
+    volumes:
+      - ${CONFIG}/prosody/config:/config:Z
+      - ${CONFIG}/prosody/prosody-plugins-custom:/prosody-plugins-custom:Z
+    environment:
+      - AUTH_TYPE=${AUTH_TYPE:-internal}
+      - ENABLE_AUTH=${ENABLE_AUTH:-1}
+      - ENABLE_GUESTS=${ENABLE_GUESTS:-1}
+      - ENABLE_LOBBY=${ENABLE_LOBBY:-1}
+      - XMPP_DOMAIN=meet.jitsi
+      - XMPP_AUTH_DOMAIN=auth.meet.jitsi
+      - XMPP_GUEST_DOMAIN=guest.meet.jitsi
+      - XMPP_MUC_DOMAIN=muc.meet.jitsi
+      - XMPP_INTERNAL_MUC_DOMAIN=internal-muc.meet.jitsi
+      - JICOFO_AUTH_PASSWORD=${JICOFO_AUTH_PASSWORD}
+      - JVB_AUTH_PASSWORD=${JVB_AUTH_PASSWORD}
+      - PUBLIC_URL=${PUBLIC_URL:-https://meet.example.com:8443}
+      - TZ=${TZ:-Asia/Tehran}
+    networks:
+      meet.jitsi:
+        aliases:
+          - xmpp.meet.jitsi
+
+  jicofo:
+    image: jitsi/jicofo:stable
+    restart: unless-stopped
+    volumes:
+      - ${CONFIG}/jicofo:/config:Z
+    environment:
+      - AUTH_TYPE=${AUTH_TYPE:-internal}
+      - ENABLE_AUTH=${ENABLE_AUTH:-1}
+      - XMPP_DOMAIN=meet.jitsi
+      - XMPP_AUTH_DOMAIN=auth.meet.jitsi
+      - XMPP_INTERNAL_MUC_DOMAIN=internal-muc.meet.jitsi
+      - XMPP_MUC_DOMAIN=muc.meet.jitsi
+      - XMPP_SERVER=prosody
+      - JICOFO_AUTH_PASSWORD=${JICOFO_AUTH_PASSWORD}
+      - TZ=${TZ:-Asia/Tehran}
+    depends_on:
+      - prosody
+    networks:
+      meet.jitsi:
+
+  jvb:
+    image: jitsi/jvb:stable
+    restart: unless-stopped
+    ports:
+      - "${JVB_PORT:-10000}:10000/udp"
+    volumes:
+      - ${CONFIG}/jvb:/config:Z
+    environment:
+      - DOCKER_HOST_ADDRESS=${DOCKER_HOST_ADDRESS:-meet.example.com}
+      - JVB_ADVERTISE_IPS=${DOCKER_HOST_ADDRESS:-meet.example.com}
+      - XMPP_AUTH_DOMAIN=auth.meet.jitsi
+      - XMPP_INTERNAL_MUC_DOMAIN=internal-muc.meet.jitsi
+      - XMPP_SERVER=prosody
+      - JVB_AUTH_PASSWORD=${JVB_AUTH_PASSWORD}
+      - JVB_PORT=${JVB_PORT:-10000}
+      - TZ=${TZ:-Asia/Tehran}
+    depends_on:
+      - prosody
+    networks:
+      meet.jitsi:
+
+networks:
+  meet.jitsi:
+    driver: bridge
