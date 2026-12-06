@@ -18,6 +18,8 @@ interface CliSimulatorViewProps {
 const QUICK_COMMANDS: Array<{ label: string; cmd: string; highlight?: boolean }> = [
   { label: 'منوی کامل (starmeet)', cmd: 'starmeet', highlight: true },
   { label: 'لینک پنل ادمین (links)', cmd: 'starmeet links', highlight: true },
+  { label: 'آپدیت (GitHub + Docker)', cmd: 'starmeet update', highlight: true },
+  { label: 'آپدیتر نسخه‌های قدیمی (update.sh)', cmd: 'sudo bash update.sh' },
   { label: 'تغییر اسم برند', cmd: 'starmeet edit name AriaMeet' },
   { label: 'تغییر رنگ برند', cmd: 'starmeet edit color #059669' },
   { label: 'تغییر تم (تیره/روشن)', cmd: 'starmeet edit theme' },
@@ -89,6 +91,16 @@ const CLI_REFERENCE: Array<{ cmd: string; desc: string; runCmd: string }> = [
     cmd: 'starmeet user add|del|list',
     desc: 'مدیریت کامل اکانت‌های ادمین / میزبان (Moderator) در Prosody',
     runCmd: 'starmeet user list',
+  },
+  {
+    cmd: 'starmeet update [--skip-docker]',
+    desc: 'دریافت آخرین نسخه StarMeet از گیت‌هاب + آپدیت ایمیج‌های داکر Jitsi بدون حذف تنظیمات',
+    runCmd: 'starmeet update',
+  },
+  {
+    cmd: 'sudo bash update.sh',
+    desc: 'اسکریپت مستقل آپدیتر برای ارتقای نسخه‌های قدیمی‌تر به آخرین نسخه گیت‌هاب و داکر',
+    runCmd: 'sudo bash update.sh',
   },
   {
     cmd: 'starmeet backup | ssl | logs | doctor',

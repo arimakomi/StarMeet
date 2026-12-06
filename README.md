@@ -12,6 +12,7 @@
 [![CLI](https://img.shields.io/badge/CLI-starmeet-0F172A.svg)](#cli-commands)
 
 [نصب سریع](#quick-install) •
+[به‌روزرسانی](#update) •
 [امکانات](#features) •
 [پیش‌نیازها](#requirements) •
 [مراحل نصب](#setup-steps) •
@@ -178,8 +179,37 @@ starmeet user del ali
 | `starmeet backup` | تهیه فایل پشتیبان فشرده (`.tar.gz`) از تنظیمات، لوگوها و کاربران |
 | `starmeet restore <backup.tar.gz>` | بازیابی سریع تنظیمات و برندینگ از فایل پشتیبان |
 | `starmeet doctor` | عیب‌یابی خودکار Docker، ImageMagick، پورت‌ها، دیسک و فایل‌های لوگو |
-| `starmeet update` | به‌روزرسانی ایمیج‌های رسمی Jitsi و آخرین نسخه اسکریپت‌ها |
+| `starmeet update` | دریافت آخرین نسخه **StarMeet از گیت‌هاب** + آپدیت ایمیج‌های **داکر Jitsi** |
 | `starmeet uninstall` | حذف کامل سرویس و کانتینرها (با پیشنهاد تهیه بکاپ نهایی پیش از حذف) |
+
+---
+
+<a id="update"></a>
+## به‌روزرسانی به آخرین نسخه (گیت‌هاب + داکر)
+
+دستور `starmeet update` (و گزینه ۱۹ در منوی `starmeet`) هم **آخرین نسخه فایل‌ها و منوی StarMeet را از گیت‌هاب** دریافت می‌کند و هم **ایمیج‌های Docker جیتسی** را بدون از دست رفتن `.env`، لوگو، پورت‌ها یا کاربران میزبان به‌روزرسانی می‌کند:
+
+</div>
+
+```bash
+starmeet update
+```
+
+<div dir="rtl">
+
+### ارتقای نسخه‌های قدیمی‌تر با اسکریپت مستقل `update.sh`
+
+اگر روی سرور خود نسخه قدیمی‌تری از StarMeet نصب کرده‌اید (حتی بدون `.git` یا قبل از اضافه شدن منوی جدید و پنل ادمین)، کافی است دستور یک‌خطی زیر را اجرا کنید تا به صورت خودکار بکاپ گرفته شود، فایل‌های جدید از گیت‌هاب دریافت و جایگزین شوند، کلیدهای جدید `.env` مهاجرت داده شوند و کانتینرها آپدیت شوند:
+
+</div>
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/arimakomi/starmeet/main/update.sh | sudo bash
+```
+
+<div dir="rtl">
+
+> برای آپدیت فقط اسکریپت‌ها و منوی StarMeet از گیت‌هاب بدون دانلود مجدد ایمیج‌های داکر، می‌توانید پرچم `--skip-docker` را اضافه کنید: `starmeet update --skip-docker`.
 
 ---
 

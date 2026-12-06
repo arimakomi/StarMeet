@@ -122,6 +122,15 @@ test('generateRepositoryFiles produces complete github.com/arimakomi/starmeet re
 
   const adminHtml = byPath.get('branding/admin.html');
   assert.ok(adminHtml?.content.includes('ArtinMeet'));
+
+  const updateSh = byPath.get('update.sh');
+  assert.ok(updateSh?.executable, 'update.sh should be executable');
+  assert.ok(updateSh.content.includes('github.com/arimakomi/starmeet'));
+  assert.ok(updateSh.content.includes('archive/refs/heads/'));
+  assert.ok(updateSh.content.includes('rebuild-branding'));
+  assert.ok(updateSh.content.includes('docker compose'));
+  assert.ok(cliBin.content.includes('raw.githubusercontent.com/'));
+  assert.ok(cliBin.content.includes('rebuild-branding)'));
 });
 
 test('sanitizeShellSingleQuote escapes single quotes safely', () => {
@@ -170,6 +179,18 @@ test('CLI simulator opens full interactive menu, shows Admin Panel links, and su
 
   cli = executeCliCommand(cli, 'starmeet user del arima', DEFAULT_CONFIG).nextState;
   assert.equal(cli.users.includes('arima'), false);
+
+  // Update from GitHub + Jitsi Docker via both starmeet update and standalone update.sh
+  const updateRes = executeCliCommand(cli, 'starmeet update', DEFAULT_CONFIG).nextState;
+  assert.ok(updateRes.history.some((l) => l.text.includes('GitHub')));
+  assert.ok(updateRes.history.some((l) => l.text.includes('Jitsi Meet Docker images')));
+
+  const legacyUpdateRes = executeCliCommand(
+    updateRes,
+    'curl -fsSL https://raw.githubusercontent.com/arimakomi/starmeet/main/update.sh | sudo bash',
+    DEFAULT_CONFIG,
+  ).nextState;
+  assert.ok(legacyUpdateRes.history.some((l) => l.text.includes('StarMeet Updated Successfully')));
 });
 
 test('buildZipArchive generates valid PKZIP signatures, CRC32, and Unix executable bits', () => {

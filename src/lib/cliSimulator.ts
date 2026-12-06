@@ -94,8 +94,9 @@ function buildInteractiveMenu(state: CliSimState): CliOutputLine[] {
     makeLine('code', `   14) List Admin/Host Users       15) Add Admin/Host User`),
     makeLine('code', `   16) Remove Admin/Host User      17) View Live Logs`),
     makeLine('code', `   18) Backup Config & Assets      19) Renew / Issue SSL`),
-    makeLine('code', `   20) System Diagnostics (Doctor)  0) Exit Menu`),
-    makeLine('warn', `  Type a number (0-20) or run any direct command like "starmeet edit name MyMeet" or "starmeet edit color #059669".`),
+    makeLine('code', `   20) System Diagnostics (Doctor) 21) Update (GitHub + Jitsi)`),
+    makeLine('code', `    0) Exit Menu`),
+    makeLine('warn', `  Type a number (0-21) or run any direct command like "starmeet update" or "starmeet edit name MyMeet".`),
   ];
 }
 
@@ -275,11 +276,23 @@ export function executeCliCommand(
         return executeCliCommand(state, 'starmeet ssl', config);
       case 20:
         return executeCliCommand(state, 'starmeet doctor', config);
+      case 21:
+        return executeCliCommand(state, 'starmeet update', config);
       default:
-        lines.push(makeLine('error', `[ERR] Invalid menu choice "${trimmed}". Enter a number between 0 and 20.`));
+        lines.push(makeLine('error', `[ERR] Invalid menu choice "${trimmed}". Enter a number between 0 and 21.`));
         next.history = [...state.history, ...lines];
         return { nextState: next };
     }
+  }
+
+  // Simulated standalone update.sh execution (works for older versions too)
+  if (trimmed.includes('update.sh')) {
+    const skipDocker = trimmed.includes('--skip-docker');
+    return executeCliCommand(
+      state,
+      skipDocker ? 'starmeet update --skip-docker' : 'starmeet update',
+      config,
+    );
   }
 
   // Simulated interactive installer execution
@@ -676,16 +689,47 @@ export function executeCliCommand(
       break;
     }
 
+    case 'update': {
+      const skipDocker = args.includes('--skip-docker');
+      const repoFull = `${config.repoOwner}/${config.repoName}`;
+      lines.push(
+        makeLine('info', `[update] Creating pre-update backup of .env & branding/assets...`),
+        makeLine('info', `[update] Downloading latest StarMeet release from GitHub (${repoFull}@main)...`),
+        makeLine('success', `[OK] Fetched latest GitHub commit (git / tarball fallback) — preserved .env & custom logo assets.`),
+        makeLine('code', `  ✓ Updated bin/starmeet (/usr/local/bin/starmeet), update.sh, install.sh, scripts/* & docker-compose.yml`),
+        makeLine('code', `  ✓ Migrated any missing .env keys from older versions`),
+        makeLine('code', `  ✓ Rebuilt branding/title.html, head.html, admin.html, custom.css & favicon.ico`),
+      );
+      if (skipDocker) {
+        lines.push(makeLine('warn', `[update] Skipped Jitsi Docker image pull (--skip-docker).`));
+      } else {
+        lines.push(
+          makeLine('info', `[update] Pulling latest Jitsi Meet Docker images (web, prosody, jicofo, jvb)...`),
+          makeLine('info', `[update] Recreating containers with updated config & images...`),
+          makeLine('success', `[OK] Jitsi Meet containers updated and running.`),
+        );
+        next.status = 'running';
+        next.uptimeMinutes = 1;
+      }
+      lines.push(
+        makeLine('success', `[OK] StarMeet Updated Successfully!`),
+        makeLine('success', `  Meet URL:    ${getSimPublicUrl(next)}`),
+        makeLine('success', `  Admin Panel: ${getSimAdminUrl(next)}`),
+      );
+      break;
+    }
+
     case 'help':
     case '-h':
     case '--help': {
       lines.push(
         makeLine('info', `StarMeet CLI — github.com/${config.repoOwner}/${config.repoName}`),
-        makeLine('code', `  starmeet                      Open full interactive numbered menu (0-20)`),
+        makeLine('code', `  starmeet                      Open full interactive numbered menu (0-21)`),
         makeLine('code', `  starmeet links                Show Meet URL, Admin Panel (/admin/) & ports`),
         makeLine('code', `  starmeet start | stop | restart | status`),
         makeLine('code', `  starmeet edit name|subtitle|logo|color|theme|domain|port|security`),
         makeLine('code', `  starmeet user add <name> | del <name> | list`),
+        makeLine('code', `  starmeet update [--skip-docker]   Update from GitHub + pull latest Jitsi images`),
         makeLine('code', `  starmeet backup | logs [svc] | ssl | doctor | clear`),
       );
       break;

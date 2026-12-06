@@ -653,6 +653,8 @@ set -euo pipefail
 
 INSTALL_DIR="\${STARMEET_DIR:-/opt/starmeet}"
 ENV_FILE="\${INSTALL_DIR}/.env"
+REPO_SLUG="${repoFull}"
+REPO_BRANCH="\${STARMEET_BRANCH:-main}"
 
 C_RESET='\\033[0m'
 C_BOLD='\\033[1m'
@@ -952,7 +954,8 @@ Admin Users & Maintenance:
   user del <user>                  Remove a moderator/admin account
   user list                        List registered moderator accounts
   ssl | backup | restore <file>    SSL & Backup management
-  doctor | update | uninstall      Diagnostics, updates, and clean removal
+  update [--skip-docker]           Update StarMeet from GitHub + pull latest Jitsi images
+  doctor | uninstall               Diagnostics and clean removal
 EOF
 }
 
@@ -1274,15 +1277,29 @@ cmd_doctor() {
   ok "Diagnostics complete."
 }
 
-cmd_update() {
+cmd_rebuild_branding() {
   load_env
-  info "Updating StarMeet repository and pulling latest Jitsi images..."
-  if [[ -d "\${INSTALL_DIR}/.git" ]]; then
-    git -C "\${INSTALL_DIR}" pull --ff-only || warn "Git pull skipped (local modifications detected)."
+  rebuild_branding_files
+  ok "Branding files regenerated from \${ENV_FILE}."
+}
+
+cmd_update() {
+  local raw_updater="https://raw.githubusercontent.com/\${REPO_SLUG}/\${REPO_BRANCH}/update.sh"
+  local tmp_updater
+  tmp_updater="$(mktemp /tmp/starmeet-update.XXXXXX.sh)"
+  info "Fetching latest StarMeet updater from GitHub (\${REPO_SLUG}@\${REPO_BRANCH})..."
+  if command -v curl >/dev/null 2>&1 && curl -fsSL --connect-timeout 15 --max-time 60 "\${raw_updater}" -o "\${tmp_updater}" && head -n 1 "\${tmp_updater}" | grep -q '^#!'; then
+    chmod +x "\${tmp_updater}"
+    STARMEET_DIR="\${INSTALL_DIR}" STARMEET_BRANCH="\${REPO_BRANCH}" bash "\${tmp_updater}" "$@"
+    rm -f "\${tmp_updater}"
+  elif [[ -f "\${INSTALL_DIR}/update.sh" ]]; then
+    rm -f "\${tmp_updater}"
+    warn "Could not reach raw.githubusercontent.com; running local \${INSTALL_DIR}/update.sh..."
+    STARMEET_DIR="\${INSTALL_DIR}" STARMEET_BRANCH="\${REPO_BRANCH}" bash "\${INSTALL_DIR}/update.sh" "$@"
+  else
+    rm -f "\${tmp_updater}"
+    err "Failed to fetch update.sh from GitHub and local updater not found."
   fi
-  compose pull
-  compose up -d
-  ok "Update finished."
 }
 
 cmd_uninstall() {
@@ -1296,7 +1313,7 @@ cmd_menu() {
     printf "   1) Start Service                2) Stop Service\\n"
     printf "   3) Restart Service              4) Status & Container Table\\n"
     printf "   5) View Live Logs\\n"
-    printf "\\n\${C_BOLD}  [ Separate Edits — ویرایش‌های مجزا ]\${C_RESET}\\n"
+    printf "\\n\${C_BOLD}  [ Separate Edits ]\${C_RESET}\\n"
     printf "   6) Edit Meet Name               7) Edit Logo (Auto-Resize)\\n"
     printf "   8) Edit Primary Color           9) Edit Welcome Subtitle\\n"
     printf "  10) Edit Theme & Language       11) Edit Ports (HTTP/HTTPS/UDP)\\n"
@@ -1304,7 +1321,7 @@ cmd_menu() {
     printf "\\n\${C_BOLD}  [ Admin Users & Maintenance ]\${C_RESET}\\n"
     printf "  14) Admin / Moderator Users     15) SSL Certificate Setup\\n"
     printf "  16) Create Backup               17) Restore Backup\\n"
-    printf "  18) System Doctor               19) Update StarMeet & Jitsi\\n"
+    printf "  18) System Doctor               19) Update (GitHub + Jitsi)\\n"
     printf "  20) Uninstall StarMeet           0) Exit\\n\\n"
 
     local choice=""
@@ -1349,24 +1366,25 @@ main() {
   local cmd="\$1"
   shift || true
   case "\${cmd}" in
-    menu)      cmd_menu ;;
-    links)     cmd_links ;;
-    start)     cmd_start "$@" ;;
-    stop)      cmd_stop "$@" ;;
-    restart)   cmd_restart "$@" ;;
-    status)    cmd_status "$@" ;;
-    logs)      cmd_logs "$@" ;;
-    edit)      cmd_edit "$@" ;;
-    port)      cmd_port "$@" ;;
-    rebrand)   cmd_rebrand "$@" ;;
-    user)      cmd_user "$@" ;;
-    backup)    cmd_backup "$@" ;;
-    restore)   cmd_restore "$@" ;;
-    ssl)       cmd_ssl "$@" ;;
-    doctor)    cmd_doctor "$@" ;;
-    update)    cmd_update "$@" ;;
-    uninstall) cmd_uninstall "$@" ;;
-    help|-h|--help) cmd_help ;;
+    menu)             cmd_menu ;;
+    links)            cmd_links ;;
+    start)            cmd_start "$@" ;;
+    stop)             cmd_stop "$@" ;;
+    restart)          cmd_restart "$@" ;;
+    status)           cmd_status "$@" ;;
+    logs)             cmd_logs "$@" ;;
+    edit)             cmd_edit "$@" ;;
+    port)             cmd_port "$@" ;;
+    rebrand)          cmd_rebrand "$@" ;;
+    user)             cmd_user "$@" ;;
+    backup)           cmd_backup "$@" ;;
+    restore)          cmd_restore "$@" ;;
+    ssl)              cmd_ssl "$@" ;;
+    doctor)           cmd_doctor "$@" ;;
+    update)           cmd_update "$@" ;;
+    rebuild-branding) cmd_rebuild_branding ;;
+    uninstall)        cmd_uninstall "$@" ;;
+    help|-h|--help)   cmd_help ;;
     *) err "Unknown command '\${cmd}'. Run 'starmeet' for the menu or 'starmeet help'." ;;
   esac
 }
@@ -1962,6 +1980,210 @@ server {
 `;
 }
 
+function generateUpdateSh(config: StarMeetConfig): string {
+  const repoFull = `${config.repoOwner}/${config.repoName}`;
+  const palette = deriveBrandPalette(config.primaryColor);
+  return `#!/usr/bin/env bash
+# ==============================================================================
+# StarMeet Standalone Updater (GitHub Release + Jitsi Docker Images)
+# Repository: https://github.com/${repoFull}
+# Works on both new and older installations (with or without .git).
+# Usage:
+#   curl -fsSL https://raw.githubusercontent.com/${repoFull}/main/update.sh | sudo bash
+#   sudo bash update.sh [--skip-docker] [--branch main] [--dir /opt/starmeet]
+# ==============================================================================
+set -euo pipefail
+
+INSTALL_DIR="\${STARMEET_DIR:-/opt/starmeet}"
+REPO_SLUG="${repoFull}"
+BRANCH="\${STARMEET_BRANCH:-main}"
+REPO_GIT_URL="https://github.com/\${REPO_SLUG}.git"
+REPO_TAR_URL="https://github.com/\${REPO_SLUG}/archive/refs/heads/\${BRANCH}.tar.gz"
+SKIP_DOCKER="0"
+
+C_RESET='\\033[0m'
+C_BOLD='\\033[1m'
+C_BLUE='\\033[0;34m'
+C_CYAN='\\033[0;36m'
+C_GREEN='\\033[0;32m'
+C_AMBER='\\033[0;33m'
+C_RED='\\033[0;31m'
+
+info() { printf "\${C_BLUE}[update]\${C_RESET} %s\\n" "$1"; }
+ok()   { printf "\${C_GREEN}[OK]\${C_RESET} %s\\n" "$1"; }
+warn() { printf "\${C_AMBER}[WARN]\${C_RESET} %s\\n" "$1"; }
+err()  { printf "\${C_RED}[ERR]\${C_RESET} %s\\n" "$1" >&2; exit 1; }
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --skip-docker) SKIP_DOCKER="1"; shift ;;
+    --branch)      BRANCH="\${2:-main}"; REPO_TAR_URL="https://github.com/\${REPO_SLUG}/archive/refs/heads/\${BRANCH}.tar.gz"; shift 2 ;;
+    --dir)         INSTALL_DIR="\${2:-/opt/starmeet}"; shift 2 ;;
+    -h|--help)
+      printf "Usage: sudo bash update.sh [--skip-docker] [--branch main] [--dir /opt/starmeet]\\n"
+      exit 0
+      ;;
+    *) warn "Ignoring unknown option: $1"; shift ;;
+  esac
+done
+
+if [[ "\${EUID}" -ne 0 ]]; then
+  err "Please run update.sh as root or with sudo."
+fi
+
+if [[ ! -d "\${INSTALL_DIR}" ]]; then
+  err "StarMeet installation not found at \${INSTALL_DIR}. Run install.sh first."
+fi
+
+TMP_DIR="$(mktemp -d /tmp/starmeet-upgrade.XXXXXX)"
+trap 'rm -rf "\${TMP_DIR}"' EXIT
+
+printf "\\n\${C_CYAN}\${C_BOLD}================================================================\${C_RESET}\\n"
+printf "\${C_BOLD}  StarMeet Updater — github.com/\${REPO_SLUG} (\${BRANCH})\${C_RESET}\\n"
+printf "\${C_CYAN}================================================================\${C_RESET}\\n"
+
+# 1. Pre-update safety snapshot of user configuration & custom logo assets
+if [[ -f "\${INSTALL_DIR}/.env" ]]; then
+  cp "\${INSTALL_DIR}/.env" "\${TMP_DIR}/env.backup"
+  info "Preserved existing .env configuration."
+fi
+if [[ -d "\${INSTALL_DIR}/branding/assets" ]]; then
+  mkdir -p "\${TMP_DIR}/assets_backup"
+  cp -a "\${INSTALL_DIR}/branding/assets/." "\${TMP_DIR}/assets_backup/" 2>/dev/null || true
+fi
+if [[ -x "\${INSTALL_DIR}/scripts/backup.sh" ]]; then
+  info "Creating pre-update backup archive..."
+  STARMEET_DIR="\${INSTALL_DIR}" bash "\${INSTALL_DIR}/scripts/backup.sh" >/dev/null 2>&1 || warn "Pre-update backup skipped."
+fi
+
+# 2. Fetch latest StarMeet release from GitHub (git clone or tarball fallback)
+SRC_DIR="\${TMP_DIR}/repo"
+info "Downloading latest StarMeet files from GitHub (\${REPO_SLUG}@\${BRANCH})..."
+if command -v git >/dev/null 2>&1 && git clone --depth 1 --branch "\${BRANCH}" "\${REPO_GIT_URL}" "\${SRC_DIR}" >/dev/null 2>&1; then
+  COMMIT_SHA="$(git -C "\${SRC_DIR}" rev-parse --short HEAD 2>/dev/null || echo 'latest')"
+  ok "Fetched latest GitHub commit (\${COMMIT_SHA}) via git."
+else
+  info "Using GitHub tarball download fallback..."
+  mkdir -p "\${TMP_DIR}/tar"
+  curl -fsSL --retry 2 --connect-timeout 15 "\${REPO_TAR_URL}" | tar -xz -C "\${TMP_DIR}/tar"
+  SRC_DIR="$(find "\${TMP_DIR}/tar" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+  [[ -n "\${SRC_DIR}" && -d "\${SRC_DIR}" ]] || err "Failed to extract GitHub archive from \${REPO_TAR_URL}."
+  COMMIT_SHA="tarball-\${BRANCH}"
+  ok "Fetched latest GitHub release via tarball."
+fi
+
+# 3. Safely update core repository scripts & compose files (never touch .env, config/, backups/, or custom assets)
+info "Updating StarMeet CLI, scripts, and Docker Compose template..."
+mkdir -p "\${INSTALL_DIR}/bin" "\${INSTALL_DIR}/scripts" "\${INSTALL_DIR}/branding/assets" "\${INSTALL_DIR}/nginx" "\${INSTALL_DIR}/assets"
+
+copy_if_exists() {
+  local rel="$1"
+  local mode="\${2:-}"
+  if [[ -f "\${SRC_DIR}/\${rel}" ]]; then
+    cp "\${SRC_DIR}/\${rel}" "\${INSTALL_DIR}/\${rel}"
+    if [[ -n "\${mode}" ]]; then
+      chmod "\${mode}" "\${INSTALL_DIR}/\${rel}"
+    fi
+  fi
+}
+
+copy_if_exists "bin/starmeet" 0755
+copy_if_exists "update.sh" 0755
+copy_if_exists "install.sh" 0755
+copy_if_exists "uninstall.sh" 0755
+copy_if_exists "scripts/resize-logo.sh" 0755
+copy_if_exists "scripts/backup.sh" 0755
+copy_if_exists "scripts/ssl-setup.sh" 0755
+copy_if_exists "docker-compose.yml"
+copy_if_exists "nginx/starmeet-proxy.conf"
+copy_if_exists "assets/default-logo.svg"
+copy_if_exists "README.md"
+copy_if_exists "LICENSE"
+copy_if_exists ".env.example"
+copy_if_exists "starmeet.env.example"
+
+ln -sf "\${INSTALL_DIR}/bin/starmeet" /usr/local/bin/starmeet
+chmod +x "\${INSTALL_DIR}/bin/starmeet" /usr/local/bin/starmeet
+
+# Restore preserved .env and custom logo assets explicitly
+if [[ -f "\${TMP_DIR}/env.backup" ]]; then
+  cp "\${TMP_DIR}/env.backup" "\${INSTALL_DIR}/.env"
+fi
+if [[ -d "\${TMP_DIR}/assets_backup" ]]; then
+  cp -a "\${TMP_DIR}/assets_backup/." "\${INSTALL_DIR}/branding/assets/" 2>/dev/null || true
+fi
+
+# Keep local .git remote tracking fresh if installed via git clone
+if [[ -d "\${INSTALL_DIR}/.git" ]] && command -v git >/dev/null 2>&1; then
+  git -C "\${INSTALL_DIR}" fetch origin "\${BRANCH}" >/dev/null 2>&1 || true
+fi
+
+# 4. Migrate missing .env keys from older versions without overwriting user settings
+ENV_FILE="\${INSTALL_DIR}/.env"
+if [[ -f "\${ENV_FILE}" ]]; then
+  ensure_env_key() {
+    local key="$1"
+    local val="$2"
+    if ! grep -q "^\${key}=" "\${ENV_FILE}"; then
+      printf '%s=%s\\n' "\${key}" "\${val}" >> "\${ENV_FILE}"
+      info "Added new config key \${key} for upgraded version."
+    fi
+  }
+
+  ensure_env_key "STARMEET_APP_NAME" "\\"${sanitizeEnvValue(config.appName)}\\""
+  ensure_env_key "STARMEET_SUBTITLE" "\\"${sanitizeEnvValue(config.welcomeSubtitle)}\\""
+  ensure_env_key "STARMEET_PRIMARY_COLOR" "\\"${palette.base}\\""
+  ensure_env_key "STARMEET_THEME_MODE" "\\"${config.themeMode}\\""
+  ensure_env_key "STARMEET_DEFAULT_LANG" "\\"${config.defaultLanguage}\\""
+  ensure_env_key "STARMEET_LOGO_SOURCE" "\\"${sanitizeEnvValue(config.logoUrl)}\\""
+  ensure_env_key "STARMEET_SSL_MODE" "\\"${config.sslMode}\\""
+  ensure_env_key "ENABLE_LOBBY" "${config.features.enableLobby ? 1 : 0}"
+
+  # shellcheck disable=SC1090
+  source "\${ENV_FILE}"
+
+  # 5. Ensure favicon & watermark exist (for upgrades from older versions)
+  if [[ ! -f "\${INSTALL_DIR}/branding/assets/favicon.ico" || ! -f "\${INSTALL_DIR}/branding/assets/watermark.png" ]]; then
+    info "Generating missing logo/favicon variants for upgraded branding..."
+    bash "\${INSTALL_DIR}/scripts/resize-logo.sh" \\
+      "\${STARMEET_LOGO_SOURCE:-\${INSTALL_DIR}/assets/default-logo.svg}" \\
+      "\${INSTALL_DIR}/branding/assets" \\
+      "\${STARMEET_PRIMARY_COLOR:-${palette.base}}" \\
+      "\${STARMEET_APP_NAME:-StarMeet}" || warn "Auto logo generation skipped; keeping existing assets."
+  fi
+
+  # 6. Rebuild all branding files (title.html, head.html, admin.html, custom.css, custom-interface_config.js)
+  info "Rebuilding branding files (favicon, title, welcome page & /admin/ panel)..."
+  STARMEET_DIR="\${INSTALL_DIR}" bash "\${INSTALL_DIR}/bin/starmeet" rebuild-branding
+fi
+
+# 7. Pull latest Jitsi Meet Docker images & recreate containers cleanly
+if [[ "\${SKIP_DOCKER}" != "1" ]]; then
+  if command -v docker >/dev/null 2>&1; then
+    info "Pulling latest Jitsi Meet Docker images..."
+    docker compose --project-directory "\${INSTALL_DIR}" -f "\${INSTALL_DIR}/docker-compose.yml" pull
+    info "Recreating containers with updated config and images..."
+    docker compose --project-directory "\${INSTALL_DIR}" -f "\${INSTALL_DIR}/docker-compose.yml" up -d --remove-orphans
+    ok "Jitsi Meet containers updated and running."
+  else
+    warn "Docker not found; skipped container image pull."
+  fi
+else
+  info "Skipped Docker image pull (--skip-docker)."
+fi
+
+printf "\\n\${C_GREEN}\${C_BOLD}================================================================\${C_RESET}\\n"
+printf "\${C_GREEN}\${C_BOLD}  StarMeet Updated Successfully! (\${COMMIT_SHA})\${C_RESET}\\n"
+printf "\${C_GREEN}================================================================\${C_RESET}\\n"
+if [[ -n "\${PUBLIC_URL:-}" ]]; then
+  printf "  Meet URL:      \${C_BOLD}%s\${C_RESET}\\n" "\${PUBLIC_URL}"
+  printf "  Admin Panel:   \${C_BOLD}%s\${C_RESET}\\n" "\${PUBLIC_URL%/}/admin/"
+fi
+printf "  Control Menu:  run \${C_BOLD}starmeet\${C_RESET} in terminal\\n"
+printf "\${C_GREEN}================================================================\${C_RESET}\\n\\n"
+`;
+}
+
 function generateUninstallSh(config: StarMeetConfig): string {
   return `#!/usr/bin/env bash
 # ==============================================================================
@@ -2015,6 +2237,7 @@ function generateReadme(config: StarMeetConfig): string {
 [![CLI](https://img.shields.io/badge/CLI-starmeet-0F172A.svg)](#cli-commands)
 
 [نصب سریع](#quick-install) •
+[به‌روزرسانی](#update) •
 [امکانات](#features) •
 [پیش‌نیازها](#requirements) •
 [مراحل نصب](#setup-steps) •
@@ -2181,8 +2404,37 @@ starmeet user del ali
 | \`starmeet backup\` | تهیه فایل پشتیبان فشرده (\`.tar.gz\`) از تنظیمات، لوگوها و کاربران |
 | \`starmeet restore <backup.tar.gz>\` | بازیابی سریع تنظیمات و برندینگ از فایل پشتیبان |
 | \`starmeet doctor\` | عیب‌یابی خودکار Docker، ImageMagick، پورت‌ها، دیسک و فایل‌های لوگو |
-| \`starmeet update\` | به‌روزرسانی ایمیج‌های رسمی Jitsi و آخرین نسخه اسکریپت‌ها |
+| \`starmeet update\` | دریافت آخرین نسخه **StarMeet از گیت‌هاب** + آپدیت ایمیج‌های **داکر Jitsi** |
 | \`starmeet uninstall\` | حذف کامل سرویس و کانتینرها (با پیشنهاد تهیه بکاپ نهایی پیش از حذف) |
+
+---
+
+<a id="update"></a>
+## به‌روزرسانی به آخرین نسخه (گیت‌هاب + داکر)
+
+دستور \`starmeet update\` (و گزینه ۱۹ در منوی \`starmeet\`) هم **آخرین نسخه فایل‌ها و منوی StarMeet را از گیت‌هاب** دریافت می‌کند و هم **ایمیج‌های Docker جیتسی** را بدون از دست رفتن \`.env\`، لوگو، پورت‌ها یا کاربران میزبان به‌روزرسانی می‌کند:
+
+</div>
+
+\`\`\`bash
+starmeet update
+\`\`\`
+
+<div dir="rtl">
+
+### ارتقای نسخه‌های قدیمی‌تر با اسکریپت مستقل \`update.sh\`
+
+اگر روی سرور خود نسخه قدیمی‌تری از StarMeet نصب کرده‌اید (حتی بدون \`.git\` یا قبل از اضافه شدن منوی جدید و پنل ادمین)، کافی است دستور یک‌خطی زیر را اجرا کنید تا به صورت خودکار بکاپ گرفته شود، فایل‌های جدید از گیت‌هاب دریافت و جایگزین شوند، کلیدهای جدید \`.env\` مهاجرت داده شوند و کانتینرها آپدیت شوند:
+
+</div>
+
+\`\`\`bash
+curl -fsSL https://raw.githubusercontent.com/${repoFull}/main/update.sh | sudo bash
+\`\`\`
+
+<div dir="rtl">
+
+> برای آپدیت فقط اسکریپت‌ها و منوی StarMeet از گیت‌هاب بدون دانلود مجدد ایمیج‌های داکر، می‌توانید پرچم \`--skip-docker\` را اضافه کنید: \`starmeet update --skip-docker\`.
 
 ---
 
@@ -2291,10 +2543,17 @@ export function generateRepositoryFiles(config: StarMeetConfig): RepoFile[] {
       content: generateInstallSh(config),
     },
     {
+      path: 'update.sh',
+      language: 'bash',
+      executable: true,
+      description: 'آپدیتر مستقل برای ارتقای نسخه‌های قدیمی و جدید از گیت‌هاب + آپدیت ایمیج‌های داکر Jitsi',
+      content: generateUpdateSh(config),
+    },
+    {
       path: 'bin/starmeet',
       language: 'bash',
       executable: true,
-      description: 'دستور مدیریتی سراسری (start, stop, restart, status, rebrand, port, user, backup, doctor)',
+      description: 'منوی تعاملی و دستور مدیریتی سراسری (menu, links, edit, port, user, update, backup, doctor)',
       content: generateCliBin(config),
     },
     {

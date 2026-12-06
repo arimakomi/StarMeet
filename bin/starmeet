@@ -7,6 +7,8 @@ set -euo pipefail
 
 INSTALL_DIR="${STARMEET_DIR:-/opt/starmeet}"
 ENV_FILE="${INSTALL_DIR}/.env"
+REPO_SLUG="arimakomi/starmeet"
+REPO_BRANCH="${STARMEET_BRANCH:-main}"
 
 C_RESET='\033[0m'
 C_BOLD='\033[1m'
@@ -306,7 +308,8 @@ Admin Users & Maintenance:
   user del <user>                  Remove a moderator/admin account
   user list                        List registered moderator accounts
   ssl | backup | restore <file>    SSL & Backup management
-  doctor | update | uninstall      Diagnostics, updates, and clean removal
+  update [--skip-docker]           Update StarMeet from GitHub + pull latest Jitsi images
+  doctor | uninstall               Diagnostics and clean removal
 EOF
 }
 
@@ -628,15 +631,29 @@ cmd_doctor() {
   ok "Diagnostics complete."
 }
 
-cmd_update() {
+cmd_rebuild_branding() {
   load_env
-  info "Updating StarMeet repository and pulling latest Jitsi images..."
-  if [[ -d "${INSTALL_DIR}/.git" ]]; then
-    git -C "${INSTALL_DIR}" pull --ff-only || warn "Git pull skipped (local modifications detected)."
+  rebuild_branding_files
+  ok "Branding files regenerated from ${ENV_FILE}."
+}
+
+cmd_update() {
+  local raw_updater="https://raw.githubusercontent.com/${REPO_SLUG}/${REPO_BRANCH}/update.sh"
+  local tmp_updater
+  tmp_updater="$(mktemp /tmp/starmeet-update.XXXXXX.sh)"
+  info "Fetching latest StarMeet updater from GitHub (${REPO_SLUG}@${REPO_BRANCH})..."
+  if command -v curl >/dev/null 2>&1 && curl -fsSL --connect-timeout 15 --max-time 60 "${raw_updater}" -o "${tmp_updater}" && head -n 1 "${tmp_updater}" | grep -q '^#!'; then
+    chmod +x "${tmp_updater}"
+    STARMEET_DIR="${INSTALL_DIR}" STARMEET_BRANCH="${REPO_BRANCH}" bash "${tmp_updater}" "$@"
+    rm -f "${tmp_updater}"
+  elif [[ -f "${INSTALL_DIR}/update.sh" ]]; then
+    rm -f "${tmp_updater}"
+    warn "Could not reach raw.githubusercontent.com; running local ${INSTALL_DIR}/update.sh..."
+    STARMEET_DIR="${INSTALL_DIR}" STARMEET_BRANCH="${REPO_BRANCH}" bash "${INSTALL_DIR}/update.sh" "$@"
+  else
+    rm -f "${tmp_updater}"
+    err "Failed to fetch update.sh from GitHub and local updater not found."
   fi
-  compose pull
-  compose up -d
-  ok "Update finished."
 }
 
 cmd_uninstall() {
@@ -650,7 +667,7 @@ cmd_menu() {
     printf "   1) Start Service                2) Stop Service\n"
     printf "   3) Restart Service              4) Status & Container Table\n"
     printf "   5) View Live Logs\n"
-    printf "\n${C_BOLD}  [ Separate Edits — ویرایش‌های مجزا ]${C_RESET}\n"
+    printf "\n${C_BOLD}  [ Separate Edits ]${C_RESET}\n"
     printf "   6) Edit Meet Name               7) Edit Logo (Auto-Resize)\n"
     printf "   8) Edit Primary Color           9) Edit Welcome Subtitle\n"
     printf "  10) Edit Theme & Language       11) Edit Ports (HTTP/HTTPS/UDP)\n"
@@ -658,7 +675,7 @@ cmd_menu() {
     printf "\n${C_BOLD}  [ Admin Users & Maintenance ]${C_RESET}\n"
     printf "  14) Admin / Moderator Users     15) SSL Certificate Setup\n"
     printf "  16) Create Backup               17) Restore Backup\n"
-    printf "  18) System Doctor               19) Update StarMeet & Jitsi\n"
+    printf "  18) System Doctor               19) Update (GitHub + Jitsi)\n"
     printf "  20) Uninstall StarMeet           0) Exit\n\n"
 
     local choice=""
@@ -703,24 +720,25 @@ main() {
   local cmd="$1"
   shift || true
   case "${cmd}" in
-    menu)      cmd_menu ;;
-    links)     cmd_links ;;
-    start)     cmd_start "$@" ;;
-    stop)      cmd_stop "$@" ;;
-    restart)   cmd_restart "$@" ;;
-    status)    cmd_status "$@" ;;
-    logs)      cmd_logs "$@" ;;
-    edit)      cmd_edit "$@" ;;
-    port)      cmd_port "$@" ;;
-    rebrand)   cmd_rebrand "$@" ;;
-    user)      cmd_user "$@" ;;
-    backup)    cmd_backup "$@" ;;
-    restore)   cmd_restore "$@" ;;
-    ssl)       cmd_ssl "$@" ;;
-    doctor)    cmd_doctor "$@" ;;
-    update)    cmd_update "$@" ;;
-    uninstall) cmd_uninstall "$@" ;;
-    help|-h|--help) cmd_help ;;
+    menu)             cmd_menu ;;
+    links)            cmd_links ;;
+    start)            cmd_start "$@" ;;
+    stop)             cmd_stop "$@" ;;
+    restart)          cmd_restart "$@" ;;
+    status)           cmd_status "$@" ;;
+    logs)             cmd_logs "$@" ;;
+    edit)             cmd_edit "$@" ;;
+    port)             cmd_port "$@" ;;
+    rebrand)          cmd_rebrand "$@" ;;
+    user)             cmd_user "$@" ;;
+    backup)           cmd_backup "$@" ;;
+    restore)          cmd_restore "$@" ;;
+    ssl)              cmd_ssl "$@" ;;
+    doctor)           cmd_doctor "$@" ;;
+    update)           cmd_update "$@" ;;
+    rebuild-branding) cmd_rebuild_branding ;;
+    uninstall)        cmd_uninstall "$@" ;;
+    help|-h|--help)   cmd_help ;;
     *) err "Unknown command '${cmd}'. Run 'starmeet' for the menu or 'starmeet help'." ;;
   esac
 }
