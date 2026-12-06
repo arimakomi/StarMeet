@@ -2,6 +2,7 @@ import { normalizeHex } from './colorUtils';
 import { getPublicMeetUrl, isValidPort } from './repoGenerator';
 import type { StarMeetConfig } from './types';
 
+type ThemeMode = StarMeetConfig['themeMode'];
 export type ServicePowerState = 'running' | 'stopped';
 
 export interface CliOutputLine {
@@ -13,14 +14,21 @@ export interface CliOutputLine {
 export interface CliSimState {
   status: ServicePowerState;
   appName: string;
+  welcomeSubtitle: string;
   primaryColor: string;
+  themeMode: ThemeMode;
+  defaultLanguage: 'fa' | 'en';
   httpPort: number;
   httpsPort: number;
   jvbPort: number;
   domain: string;
+  logoUrl: string;
+  enableAuth: boolean;
+  enableLobby: boolean;
   users: string[];
   backups: string[];
   uptimeMinutes: number;
+  menuActive: boolean;
   history: CliOutputLine[];
 }
 
@@ -30,26 +38,101 @@ function makeLine(kind: CliOutputLine['kind'], text: string): CliOutputLine {
   return { id: `cli-${lineSeq}`, kind, text };
 }
 
+export function getSimPublicUrl(state: Pick<CliSimState, 'domain' | 'httpsPort'>): string {
+  const domain = state.domain.trim() || 'meet.example.com';
+  return state.httpsPort === 443 ? `https://${domain}` : `https://${domain}:${state.httpsPort}`;
+}
+
+export function getSimAdminUrl(state: Pick<CliSimState, 'domain' | 'httpsPort'>): string {
+  return `${getSimPublicUrl(state)}/admin/`;
+}
+
+export function getSimHttpUrl(state: Pick<CliSimState, 'domain' | 'httpPort'>): string {
+  const domain = state.domain.trim() || 'meet.example.com';
+  return state.httpPort === 80 ? `http://${domain}` : `http://${domain}:${state.httpPort}`;
+}
+
+function buildLinksBanner(state: CliSimState): CliOutputLine[] {
+  const meetUrl = getSimPublicUrl(state);
+  const adminUrl = getSimAdminUrl(state);
+  const httpUrl = getSimHttpUrl(state);
+  const statusTag = state.status === 'running' ? 'RUNNING' : 'STOPPED';
+  const authLabel = state.enableAuth ? 'ON (Moderators only)' : 'OFF (Open)';
+  const lobbyLabel = state.enableLobby ? 'ON' : 'OFF';
+  const mods = state.users.length > 0 ? state.users.join(', ') : '(none — run: starmeet user add admin)';
+
+  return [
+    makeLine('info', `================================================================`),
+    makeLine('info', `  ${state.appName} — Control Panel & Links  [${statusTag}]`),
+    makeLine('info', `================================================================`),
+    makeLine('success', `  Meet URL:       ${meetUrl}`),
+    makeLine('success', `  Admin Panel:    ${adminUrl}`),
+    makeLine('code', `  HTTP Link:      ${httpUrl}`),
+    makeLine('code', `  Media UDP:      ${state.jvbPort}/udp`),
+    makeLine('code', `  Brand Color:    ${state.primaryColor}  | Theme: ${state.themeMode}  | Lang: ${state.defaultLanguage}`),
+    makeLine('code', `  Subtitle:       ${state.welcomeSubtitle}`),
+    makeLine('code', `  Security:       Auth=${authLabel}  | Lobby=${lobbyLabel}`),
+    makeLine('code', `  Moderators:     ${mods}`),
+    makeLine('code', `  Config File:    /opt/starmeet/.env`),
+    makeLine('info', `================================================================`),
+  ];
+}
+
+function buildInteractiveMenu(state: CliSimState): CliOutputLine[] {
+  return [
+    ...buildLinksBanner(state),
+    makeLine('info', `  [ Service Controls ]`),
+    makeLine('code', `    1) Start service                2) Stop service`),
+    makeLine('code', `    3) Restart service              4) Service status & containers`),
+    makeLine('code', `    5) Show links & Admin Panel`),
+    makeLine('info', `  [ Separate Edits ]`),
+    makeLine('code', `    6) Edit Meet Name                7) Edit Welcome Subtitle`),
+    makeLine('code', `    8) Edit Brand Logo (Auto-Resize) 9) Edit Primary Color`),
+    makeLine('code', `   10) Edit Theme & Language        11) Edit Domain`),
+    makeLine('code', `   12) Edit Ports (HTTP/HTTPS/UDP)  13) Edit Security (Auth & Lobby)`),
+    makeLine('info', `  [ Admin Users & Maintenance ]`),
+    makeLine('code', `   14) List Admin/Host Users       15) Add Admin/Host User`),
+    makeLine('code', `   16) Remove Admin/Host User      17) View Live Logs`),
+    makeLine('code', `   18) Backup Config & Assets      19) Renew / Issue SSL`),
+    makeLine('code', `   20) System Diagnostics (Doctor)  0) Exit Menu`),
+    makeLine('warn', `  Type a number (0-20) or run any direct command like "starmeet edit name MyMeet" or "starmeet edit color #059669".`),
+  ];
+}
+
 export function createInitialCliState(config: StarMeetConfig): CliSimState {
-  return {
+  const base: CliSimState = {
     status: 'running',
     appName: config.appName,
+    welcomeSubtitle: config.welcomeSubtitle,
     primaryColor: config.primaryColor,
+    themeMode: config.themeMode,
+    defaultLanguage: config.defaultLanguage,
     httpPort: config.httpPort,
     httpsPort: config.httpsPort,
     jvbPort: config.jvbPort,
     domain: config.domain,
+    logoUrl: config.logoUrl,
+    enableAuth: config.features.enableAuth,
+    enableLobby: config.features.enableLobby,
     users: config.features.enableAuth ? ['admin'] : [],
     backups: ['starmeet-backup-20261130-033000.tar.gz'],
     uptimeMinutes: 42,
+    menuActive: false,
+    history: [],
+  };
+
+  return {
+    ...base,
     history: [
       makeLine(
         'info',
         `StarMeet CLI Simulator ready — connected to ${config.repoOwner}/${config.repoName}`,
       ),
+      makeLine('success', `  Meet URL:    ${getSimPublicUrl(base)}`),
+      makeLine('success', `  Admin Panel: ${getSimAdminUrl(base)}`),
       makeLine(
         'code',
-        `Type a command like "starmeet status", "starmeet stop", "starmeet start", "starmeet port 8090 8450", or "install.sh".`,
+        `Type "starmeet" to open the full interactive menu, "starmeet links" for Admin/Meet URLs, or "starmeet edit name <title>".`,
       ),
     ],
   };
@@ -59,11 +142,17 @@ export function syncCliStateWithConfig(prev: CliSimState, config: StarMeetConfig
   return {
     ...prev,
     appName: config.appName,
+    welcomeSubtitle: config.welcomeSubtitle,
     primaryColor: config.primaryColor,
+    themeMode: config.themeMode,
+    defaultLanguage: config.defaultLanguage,
     httpPort: config.httpPort,
     httpsPort: config.httpsPort,
     jvbPort: config.jvbPort,
     domain: config.domain,
+    logoUrl: config.logoUrl,
+    enableAuth: config.features.enableAuth,
+    enableLobby: config.features.enableLobby,
   };
 }
 
@@ -78,7 +167,7 @@ export function executeCliCommand(
   }
 
   const lines: CliOutputLine[] = [makeLine('command', `$ ${trimmed}`)];
-  let next: CliSimState = {
+  const next: CliSimState = {
     ...state,
     users: [...state.users],
     backups: [...state.backups],
@@ -89,9 +178,108 @@ export function executeCliCommand(
     return {
       nextState: {
         ...next,
-        history: [makeLine('info', 'Terminal cleared. Type "starmeet help" for available commands.')],
+        menuActive: false,
+        history: [makeLine('info', 'Terminal cleared. Type "starmeet" to open the full control menu.')],
       },
     };
+  }
+
+  // Handle numeric menu selection (0..20)
+  if (/^\d{1,2}$/.test(trimmed)) {
+    const num = Number(trimmed);
+    switch (num) {
+      case 0:
+        next.menuActive = false;
+        lines.push(makeLine('info', 'Exited StarMeet interactive menu. Type "starmeet" anytime to reopen.'));
+        next.history = [...state.history, ...lines];
+        return { nextState: next };
+      case 1:
+        return executeCliCommand(state, 'starmeet start', config);
+      case 2:
+        return executeCliCommand(state, 'starmeet stop', config);
+      case 3:
+        return executeCliCommand(state, 'starmeet restart', config);
+      case 4:
+        return executeCliCommand(state, 'starmeet status', config);
+      case 5:
+        return executeCliCommand(state, 'starmeet links', config);
+      case 6:
+        lines.push(
+          makeLine('info', `[Edit Meet Name] Current: "${next.appName}"`),
+          makeLine('code', `  Run: starmeet edit name <New Name>   (example: starmeet edit name AriaMeet)`),
+        );
+        next.history = [...state.history, ...lines];
+        return { nextState: next };
+      case 7:
+        lines.push(
+          makeLine('info', `[Edit Welcome Subtitle] Current: "${next.welcomeSubtitle}"`),
+          makeLine('code', `  Run: starmeet edit subtitle <New Subtitle>`),
+        );
+        next.history = [...state.history, ...lines];
+        return { nextState: next };
+      case 8:
+        lines.push(
+          makeLine('info', `[Edit Brand Logo] Current: ${next.logoUrl || 'assets/default-logo.svg'}`),
+          makeLine('code', `  Run: starmeet edit logo <https://url-to-logo.png | /path/logo.png>`),
+        );
+        next.history = [...state.history, ...lines];
+        return { nextState: next };
+      case 9:
+        lines.push(
+          makeLine('info', `[Edit Primary Color] Current: ${next.primaryColor}`),
+          makeLine('code', `  Run: starmeet edit color <#RRGGBB>   (example: starmeet edit color #059669)`),
+        );
+        next.history = [...state.history, ...lines];
+        return { nextState: next };
+      case 10: {
+        const toggledTheme: ThemeMode = next.themeMode === 'dark' ? 'light' : 'dark';
+        return executeCliCommand(state, `starmeet edit theme ${toggledTheme} ${next.defaultLanguage}`, config);
+      }
+      case 11:
+        lines.push(
+          makeLine('info', `[Edit Domain] Current: ${next.domain}`),
+          makeLine('code', `  Run: starmeet edit domain <domain>   (example: starmeet edit domain meet.company.ir)`),
+        );
+        next.history = [...state.history, ...lines];
+        return { nextState: next };
+      case 12:
+        lines.push(
+          makeLine('info', `[Edit Ports] Current: HTTP=${next.httpPort} | HTTPS=${next.httpsPort} | UDP=${next.jvbPort}`),
+          makeLine('code', `  Run: starmeet port <http> <https> [jvb_udp]   (example: starmeet port 8090 8450)`),
+        );
+        next.history = [...state.history, ...lines];
+        return { nextState: next };
+      case 13:
+        return executeCliCommand(state, 'starmeet edit security toggle', config);
+      case 14:
+        return executeCliCommand(state, 'starmeet user list', config);
+      case 15:
+        lines.push(
+          makeLine('info', `[Add Admin/Host User]`),
+          makeLine('code', `  Run: starmeet user add <username>   (example: starmeet user add sara)`),
+        );
+        next.history = [...state.history, ...lines];
+        return { nextState: next };
+      case 16:
+        lines.push(
+          makeLine('info', `[Remove Admin/Host User]`),
+          makeLine('code', `  Run: starmeet user del <username>`),
+        );
+        next.history = [...state.history, ...lines];
+        return { nextState: next };
+      case 17:
+        return executeCliCommand(state, 'starmeet logs web', config);
+      case 18:
+        return executeCliCommand(state, 'starmeet backup', config);
+      case 19:
+        return executeCliCommand(state, 'starmeet ssl', config);
+      case 20:
+        return executeCliCommand(state, 'starmeet doctor', config);
+      default:
+        lines.push(makeLine('error', `[ERR] Invalid menu choice "${trimmed}". Enter a number between 0 and 20.`));
+        next.history = [...state.history, ...lines];
+        return { nextState: next };
+    }
   }
 
   // Simulated interactive installer execution
@@ -101,6 +289,7 @@ export function executeCliCommand(
     trimmed.startsWith('curl ')
   ) {
     const publicUrl = getPublicMeetUrl(config);
+    const adminUrl = `${publicUrl}/admin/`;
     lines.push(
       makeLine('info', `[StarMeet] Checking Docker Engine & ImageMagick...`),
       makeLine('success', `[OK] Docker Compose v2 & ImageMagick 7 ready.`),
@@ -110,10 +299,13 @@ export function executeCliCommand(
       makeLine('code', `  3) Primary Color:   ${config.primaryColor} (${config.themeMode})`),
       makeLine('code', `  4) Ports:           HTTP=${config.httpPort} | HTTPS=${config.httpsPort} | UDP=${config.jvbPort}`),
       makeLine('info', `[resize-logo] Trimming & generating 6 logo variants (watermark 240x80, favicon.ico, 180/192/512, og-preview)...`),
-      makeLine('success', `[OK] Branding assets & .env secrets generated securely.`),
+      makeLine('success', `[OK] Branding assets, title.html, head.html, admin.html & .env secrets generated.`),
       makeLine('info', `[StarMeet] Opening UFW ports ${config.httpPort}/tcp, ${config.httpsPort}/tcp, ${config.jvbPort}/udp...`),
       makeLine('info', `[StarMeet] Installing /usr/local/bin/starmeet CLI & starting containers...`),
-      makeLine('success', `[OK] ${config.appName} is live at ${publicUrl}`),
+      makeLine('success', `[OK] ${config.appName} installed successfully!`),
+      makeLine('success', `  Meet URL:    ${publicUrl}`),
+      makeLine('success', `  Admin Panel: ${adminUrl}`),
+      makeLine('info', `  Control Menu: run "starmeet" in terminal to open the full interactive menu.`),
     );
     next.status = 'running';
     next.uptimeMinutes = 1;
@@ -124,9 +316,25 @@ export function executeCliCommand(
   const tokens = trimmed.split(/\s+/);
   const first = tokens[0];
   const args = first === 'starmeet' ? tokens.slice(1) : tokens;
-  const sub = (args[0] || 'help').toLowerCase();
+
+  // Bare "starmeet" or "starmeet menu" opens the full interactive menu
+  if ((first === 'starmeet' && args.length === 0) || (args[0] || '').toLowerCase() === 'menu') {
+    next.menuActive = true;
+    lines.push(...buildInteractiveMenu(next));
+    next.history = [...state.history, ...lines];
+    return { nextState: next };
+  }
+
+  const sub = (args[0] || 'menu').toLowerCase();
 
   switch (sub) {
+    case 'links':
+    case 'admin':
+    case 'info': {
+      lines.push(...buildLinksBanner(next));
+      break;
+    }
+
     case 'start': {
       if (next.status === 'running') {
         lines.push(makeLine('warn', `[WARN] ${next.appName} containers are already running.`));
@@ -139,7 +347,9 @@ export function executeCliCommand(
           makeLine('code', `  Container starmeet-jicofo-1   Started`),
           makeLine('code', `  Container starmeet-jvb-1      Started (${next.jvbPort}/udp)`),
           makeLine('code', `  Container starmeet-web-1      Started (${next.httpPort}->80, ${next.httpsPort}->443)`),
-          makeLine('success', `[OK] All services are running. Access: https://${next.domain}:${next.httpsPort}`),
+          makeLine('success', `[OK] All services are running.`),
+          makeLine('success', `  Meet URL:    ${getSimPublicUrl(next)}`),
+          makeLine('success', `  Admin Panel: ${getSimAdminUrl(next)}`),
         );
       }
       break;
@@ -169,18 +379,16 @@ export function executeCliCommand(
       lines.push(
         makeLine('info', `[starmeet] Restarting ${next.appName} stack...`),
         makeLine('success', `[OK] Containers restarted cleanly (HTTP=${next.httpPort}, HTTPS=${next.httpsPort}).`),
+        makeLine('success', `  Meet URL:    ${getSimPublicUrl(next)}`),
+        makeLine('success', `  Admin Panel: ${getSimAdminUrl(next)}`),
       );
       break;
     }
 
     case 'status': {
       const stateLabel = next.status === 'running' ? `Up ${next.uptimeMinutes} minutes (healthy)` : 'Exited (0) — Stopped';
-      const url = next.httpsPort === 443 ? `https://${next.domain}` : `https://${next.domain}:${next.httpsPort}`;
       lines.push(
-        makeLine('info', `Service:    ${next.appName} (${next.status.toUpperCase()})`),
-        makeLine('code', `Public URL: ${url}`),
-        makeLine('code', `Ports:      HTTP=${next.httpPort} | HTTPS=${next.httpsPort} | JVB=${next.jvbPort}/udp`),
-        makeLine('code', `Primary:    ${next.primaryColor} | Host Users: ${next.users.length}`),
+        ...buildLinksBanner(next),
         makeLine('code', `NAME                 STATUS                        PORTS`),
         makeLine('code', `starmeet-web-1       ${stateLabel.padEnd(29)} 0.0.0.0:${next.httpPort}->80, ${next.httpsPort}->443`),
         makeLine('code', `starmeet-prosody-1   ${stateLabel.padEnd(29)} 5222/tcp, 5280/tcp`),
@@ -205,10 +413,159 @@ export function executeCliCommand(
         next.jvbPort = jvbVal;
         patchConfig = { httpPort: httpVal, httpsPort: httpsVal, jvbPort: jvbVal };
         lines.push(
-          makeLine('info', `[starmeet] Updating .env & UFW rules -> HTTP=${httpVal}, HTTPS=${httpsVal}, JVB=${jvbVal}/udp`),
+          makeLine('info', `[starmeet] Updating .env, admin.html & UFW rules -> HTTP=${httpVal}, HTTPS=${httpsVal}, JVB=${jvbVal}/udp`),
           makeLine('info', `[starmeet] Recreating web & jvb containers...`),
-          makeLine('success', `[OK] Ports updated! New URL: https://${next.domain}:${httpsVal}`),
+          makeLine('success', `[OK] Ports updated!`),
+          makeLine('success', `  Meet URL:    ${getSimPublicUrl(next)}`),
+          makeLine('success', `  Admin Panel: ${getSimAdminUrl(next)}`),
         );
+      }
+      break;
+    }
+
+    case 'edit': {
+      const target = (args[1] || '').toLowerCase();
+      const restValue = args.slice(2).join(' ').trim();
+
+      switch (target) {
+        case 'name': {
+          if (!restValue) {
+            lines.push(makeLine('error', `[ERR] Usage: starmeet edit name <New Meet Name>`));
+          } else {
+            next.appName = restValue;
+            patchConfig = { appName: restValue };
+            lines.push(
+              makeLine('info', `[starmeet] Updating APP_NAME, title.html, head.html & admin.html -> "${restValue}"`),
+              makeLine('success', `[OK] Meet Name updated to "${restValue}" and web container reloaded.`),
+            );
+          }
+          break;
+        }
+
+        case 'subtitle': {
+          if (!restValue) {
+            lines.push(makeLine('error', `[ERR] Usage: starmeet edit subtitle <New Welcome Subtitle>`));
+          } else {
+            next.welcomeSubtitle = restValue;
+            patchConfig = { welcomeSubtitle: restValue };
+            lines.push(
+              makeLine('info', `[starmeet] Updating WELCOME_SUBTITLE & head.html...`),
+              makeLine('success', `[OK] Welcome Subtitle updated to "${restValue}".`),
+            );
+          }
+          break;
+        }
+
+        case 'color': {
+          const normalized = normalizeHex(args[2] || '');
+          if (!normalized) {
+            lines.push(makeLine('error', `[ERR] Usage: starmeet edit color <#RRGGBB>  (example: starmeet edit color #059669)`));
+          } else {
+            next.primaryColor = normalized;
+            patchConfig = { primaryColor: normalized };
+            lines.push(
+              makeLine('info', `[starmeet] Regenerating branding/custom.css & admin.html with ${normalized}...`),
+              makeLine('success', `[OK] Primary brand color updated to ${normalized} and applied live.`),
+            );
+          }
+          break;
+        }
+
+        case 'logo': {
+          if (!restValue) {
+            lines.push(makeLine('error', `[ERR] Usage: starmeet edit logo <https://url-to-logo.png | /local/logo.png>`));
+          } else {
+            next.logoUrl = restValue;
+            patchConfig = { logoUrl: restValue };
+            lines.push(
+              makeLine('info', `[resize-logo] Downloading & auto-resizing "${restValue}"...`),
+              makeLine('code', `  ✓ watermark.png (240x80)  ✓ favicon.ico (48/32/16)  ✓ logo-192/512.png  ✓ og-preview.png`),
+              makeLine('success', `[OK] Brand logo & site favicon updated cleanly.`),
+            );
+          }
+          break;
+        }
+
+        case 'theme': {
+          const modeArg = (args[2] || '').toLowerCase();
+          const langArg = (args[3] || '').toLowerCase();
+          const nextMode: ThemeMode =
+            modeArg === 'light' || modeArg === 'dark'
+              ? modeArg
+              : next.themeMode === 'dark'
+                ? 'light'
+                : 'dark';
+          const nextLang: 'fa' | 'en' =
+            langArg === 'fa' || langArg === 'en' ? langArg : next.defaultLanguage;
+          next.themeMode = nextMode;
+          next.defaultLanguage = nextLang;
+          patchConfig = { themeMode: nextMode, defaultLanguage: nextLang };
+          lines.push(
+            makeLine('info', `[starmeet] Updating theme=${nextMode}, language=${nextLang} in branding/custom.css & custom-config.js...`),
+            makeLine('success', `[OK] Theme (${nextMode}) and Language (${nextLang}) applied.`),
+          );
+          break;
+        }
+
+        case 'domain': {
+          const dom = args[2]?.trim();
+          if (!dom || dom.includes(' ')) {
+            lines.push(makeLine('error', `[ERR] Usage: starmeet edit domain <meet.example.com>`));
+          } else {
+            next.domain = dom;
+            patchConfig = { domain: dom };
+            lines.push(
+              makeLine('info', `[starmeet] Updating PUBLIC_URL & JVB_ADVERTISE_IPS for ${dom}...`),
+              makeLine('success', `[OK] Domain updated!`),
+              makeLine('success', `  Meet URL:    ${getSimPublicUrl(next)}`),
+              makeLine('success', `  Admin Panel: ${getSimAdminUrl(next)}`),
+            );
+          }
+          break;
+        }
+
+        case 'port': {
+          return executeCliCommand(state, `starmeet port ${args.slice(2).join(' ')}`, config);
+        }
+
+        case 'security': {
+          const flag = (args[2] || 'toggle').toLowerCase();
+          if (flag === 'auth') {
+            next.enableAuth = !next.enableAuth;
+          } else if (flag === 'lobby') {
+            next.enableLobby = !next.enableLobby;
+          } else {
+            next.enableAuth = !next.enableAuth;
+          }
+          patchConfig = {
+            features: {
+              ...config.features,
+              enableAuth: next.enableAuth,
+              enableLobby: next.enableLobby,
+            },
+          };
+          lines.push(
+            makeLine(
+              'success',
+              `[OK] Security updated -> Host Auth: ${next.enableAuth ? 'ENABLED' : 'DISABLED'} | Lobby: ${next.enableLobby ? 'ENABLED' : 'DISABLED'}`,
+            ),
+          );
+          break;
+        }
+
+        default: {
+          lines.push(
+            makeLine('info', `Separate Edit Subcommands:`),
+            makeLine('code', `  starmeet edit name <New Name>`),
+            makeLine('code', `  starmeet edit subtitle <New Subtitle>`),
+            makeLine('code', `  starmeet edit logo <URL or /path/logo.png>`),
+            makeLine('code', `  starmeet edit color <#RRGGBB>`),
+            makeLine('code', `  starmeet edit theme <dark|light> [fa|en]`),
+            makeLine('code', `  starmeet edit domain <domain>`),
+            makeLine('code', `  starmeet edit port <http> <https> [udp]`),
+            makeLine('code', `  starmeet edit security [auth|lobby]`),
+          );
+        }
       }
       break;
     }
@@ -228,7 +585,7 @@ export function executeCliCommand(
       lines.push(
         makeLine('info', `[starmeet] Running scripts/resize-logo.sh for "${next.appName}" (${next.primaryColor})...`),
         makeLine('code', `  ✓ watermark.png (240x80)  ✓ favicon.ico (48/32/16)  ✓ logo-512.png (512x512)`),
-        makeLine('success', `[OK] Rebrand applied and web container reloaded. Tip: try "starmeet rebrand MyMeet #059669"`),
+        makeLine('success', `[OK] Rebrand applied. Tip: you can also edit separately with "starmeet edit name|color|logo".`),
       );
       break;
     }
@@ -243,7 +600,10 @@ export function executeCliCommand(
           lines.push(makeLine('warn', `[WARN] Host user "${username}" already exists.`));
         } else {
           next.users.push(username);
-          lines.push(makeLine('success', `[OK] Prosody moderator account "${username}@meet.jitsi" created.`));
+          lines.push(
+            makeLine('success', `[OK] Prosody moderator account "${username}@meet.jitsi" created.`),
+            makeLine('info', `  Admin Panel: ${getSimAdminUrl(next)}`),
+          );
         }
       } else if (action === 'del' || action === 'remove') {
         const username = args[2];
@@ -281,13 +641,21 @@ export function executeCliCommand(
       break;
     }
 
+    case 'ssl': {
+      lines.push(
+        makeLine('info', `[ssl-setup] Verifying TLS certificate for ${next.domain}...`),
+        makeLine('success', `[OK] TLS certificate active and mounted on port ${next.httpsPort}.`),
+      );
+      break;
+    }
+
     case 'logs': {
       const target = args[1] || 'web';
       lines.push(
         makeLine('info', `[starmeet] Showing recent logs for container "${target}":`),
         makeLine('code', `2026-12-01 01:28:11 [${target}] Nginx worker listening on 0.0.0.0:443 (mapped ${next.httpsPort})`),
-        makeLine('code', `2026-12-01 01:28:14 [${target}] Loaded /config/interface_config.js (APP_NAME="${next.appName}")`),
-        makeLine('code', `2026-12-01 01:28:15 [${target}] WebSocket /xmpp-websocket upgrade healthy`),
+        makeLine('code', `2026-12-01 01:28:14 [${target}] Loaded /config/custom-interface_config.js (APP_NAME="${next.appName}")`),
+        makeLine('code', `2026-12-01 01:28:15 [${target}] Serving /admin/ panel & favicon.ico (HTTP 200)`),
       );
       break;
     }
@@ -298,8 +666,10 @@ export function executeCliCommand(
         makeLine('code', `  Docker Engine:    27.3.1 (active)`),
         makeLine('code', `  Compose Plugin:   v2.29.7`),
         makeLine('code', `  ImageMagick:      /usr/bin/convert (ready for auto logo resize)`),
+        makeLine('code', `  Meet URL:         ${getSimPublicUrl(next)}`),
+        makeLine('code', `  Admin Panel:      ${getSimAdminUrl(next)}`),
         makeLine('code', `  Ports Bound:      HTTP=${next.httpPort} | HTTPS=${next.httpsPort} | UDP=${next.jvbPort}`),
-        makeLine('code', `  Logo Assets:      6/6 normalized files verified`),
+        makeLine('code', `  Logo & Favicon:   6/6 normalized files + favicon.ico verified`),
         makeLine('code', `  Service State:    ${next.status === 'running' ? 'Running (4/4 containers healthy)' : 'Stopped'}`),
         makeLine('success', `[OK] Diagnostics completed with 0 critical issues.`),
       );
@@ -311,19 +681,19 @@ export function executeCliCommand(
     case '--help': {
       lines.push(
         makeLine('info', `StarMeet CLI — github.com/${config.repoOwner}/${config.repoName}`),
+        makeLine('code', `  starmeet                      Open full interactive numbered menu (0-20)`),
+        makeLine('code', `  starmeet links                Show Meet URL, Admin Panel (/admin/) & ports`),
         makeLine('code', `  starmeet start | stop | restart | status`),
-        makeLine('code', `  starmeet port <http> <https> [jvb_udp]`),
-        makeLine('code', `  starmeet rebrand [AppName] [#HexColor]`),
+        makeLine('code', `  starmeet edit name|subtitle|logo|color|theme|domain|port|security`),
         makeLine('code', `  starmeet user add <name> | del <name> | list`),
-        makeLine('code', `  starmeet backup | logs [svc] | doctor | clear`),
-        makeLine('code', `  install.sh   (simulate full interactive installation)`),
+        makeLine('code', `  starmeet backup | logs [svc] | ssl | doctor | clear`),
       );
       break;
     }
 
     default: {
       lines.push(
-        makeLine('error', `[ERR] Unknown command "${sub}". Run "starmeet help" to see available commands.`),
+        makeLine('error', `[ERR] Unknown command "${sub}". Type "starmeet" for the full menu or "starmeet help".`),
       );
     }
   }

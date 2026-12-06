@@ -1,42 +1,105 @@
 import { useEffect, useRef, useState } from 'react';
-import { Play, Power, RefreshCw, Terminal as TerminalIcon } from 'lucide-react';
-import type { CliSimState } from '../lib/cliSimulator';
+import {
+  Check,
+  Copy,
+  ListTree,
+  Play,
+  Power,
+  RefreshCw,
+  Terminal as TerminalIcon,
+} from 'lucide-react';
+import { getSimAdminUrl, getSimPublicUrl, type CliSimState } from '../lib/cliSimulator';
 
 interface CliSimulatorViewProps {
   cliState: CliSimState;
   onRunCommand: (cmd: string) => void;
 }
 
-const QUICK_COMMANDS: Array<{ label: string; cmd: string }> = [
-  { label: 'شبیه‌سازی نصب install.sh', cmd: 'sudo bash install.sh' },
-  { label: 'وضعیت سرویس', cmd: 'starmeet status' },
-  { label: 'خاموش کردن (stop)', cmd: 'starmeet stop' },
-  { label: 'روشن کردن (start)', cmd: 'starmeet start' },
-  { label: 'ری‌استارت', cmd: 'starmeet restart' },
+const QUICK_COMMANDS: Array<{ label: string; cmd: string; highlight?: boolean }> = [
+  { label: 'منوی کامل (starmeet)', cmd: 'starmeet', highlight: true },
+  { label: 'لینک پنل ادمین (links)', cmd: 'starmeet links', highlight: true },
+  { label: 'تغییر اسم برند', cmd: 'starmeet edit name AriaMeet' },
+  { label: 'تغییر رنگ برند', cmd: 'starmeet edit color #059669' },
+  { label: 'تغییر تم (تیره/روشن)', cmd: 'starmeet edit theme' },
   { label: 'تغییر پورت (8090/8450)', cmd: 'starmeet port 8090 8450' },
+  { label: 'وضعیت سرویس', cmd: 'starmeet status' },
   { label: 'افزودن میزبان ali', cmd: 'starmeet user add ali' },
-  { label: 'لیست میزبان‌ها', cmd: 'starmeet user list' },
+  { label: 'شبیه‌سازی نصب install.sh', cmd: 'sudo bash install.sh' },
   { label: 'گرفتن بکاپ', cmd: 'starmeet backup' },
   { label: 'عیب‌یابی (doctor)', cmd: 'starmeet doctor' },
 ];
 
-const CLI_REFERENCE = [
-  { cmd: 'starmeet start', desc: 'روشن کردن تمام کانتینرهای Jitsi Meet (web, prosody, jicofo, jvb)' },
-  { cmd: 'starmeet stop', desc: 'خاموش کردن امن و پاک سرویس بدون حذف داده‌ها' },
-  { cmd: 'starmeet restart', desc: 'راه‌اندازی مجدد سرویس پس از تغییرات تنظیمات' },
-  { cmd: 'starmeet status', desc: 'نمایش وضعیت کانتینرها، آدرس عمومی و پورت‌های باز' },
-  { cmd: 'starmeet port <http> <https> [udp]', desc: 'تغییر پورت اجرای سرویس و به‌روزرسانی خودکار UFW و .env' },
-  { cmd: 'starmeet rebrand', desc: 'تغییر مجدد اسم میت، لوگو (با ریسایز خودکار) و رنگ اصلی بدون نصب دوباره' },
-  { cmd: 'starmeet user add <name>', desc: 'ساخت اکانت میزبان (Moderator) در Prosody برای ساخت اتاق' },
-  { cmd: 'starmeet user del <name>', desc: 'حذف اکانت میزبان از سرور' },
-  { cmd: 'starmeet logs [service]', desc: 'مشاهده لاگ زنده کانتینرها (web, prosody, jicofo, jvb)' },
-  { cmd: 'starmeet backup / restore', desc: 'تهیه نسخه پشتیبان فشرده از برندینگ و کاربران و بازیابی سریع' },
-  { cmd: 'starmeet ssl', desc: 'صدور یا تمدید گواهی SSL (Let’s Encrypt یا Self-Signed)' },
-  { cmd: 'starmeet doctor', desc: 'بررسی خودکار Docker، ImageMagick، فضای دیسک و سلامت پورت‌ها' },
+const CLI_REFERENCE: Array<{ cmd: string; desc: string; runCmd: string }> = [
+  {
+    cmd: 'starmeet',
+    desc: 'باز کردن منوی کامل عددی (۰ تا ۲۰) در ترمینال همراه با لینک میت و پنل ادمین',
+    runCmd: 'starmeet',
+  },
+  {
+    cmd: 'starmeet links',
+    desc: 'چاپ فوری لینک اصلی میت، لینک پنل ادمین (/admin/)، پورت‌ها و لیست میزبان‌ها',
+    runCmd: 'starmeet links',
+  },
+  {
+    cmd: 'starmeet edit name <name>',
+    desc: 'ویرایش جداگانه اسم برند در صفحه اصلی، عنوان تب مرورگر و پنل ادمین',
+    runCmd: 'starmeet edit name AriaMeet',
+  },
+  {
+    cmd: 'starmeet edit subtitle <text>',
+    desc: 'ویرایش جداگانه زیرعنوان خوش‌آمدگویی صفحه ورود',
+    runCmd: 'starmeet edit subtitle جلسات امن و سریع سازمانی',
+  },
+  {
+    cmd: 'starmeet edit logo <url|path>',
+    desc: 'تغییر جداگانه لوگو و آیکن سایت (favicon.ico) با ریسایز خودکار ۶ اندازه',
+    runCmd: 'starmeet edit logo https://cdn.example.com/logo.png',
+  },
+  {
+    cmd: 'starmeet edit color <#hex>',
+    desc: 'ویرایش جداگانه رنگ اصلی برند و دکمه‌ها در CSS و پنل ادمین',
+    runCmd: 'starmeet edit color #059669',
+  },
+  {
+    cmd: 'starmeet edit theme <dark|light> [fa|en]',
+    desc: 'ویرایش جداگانه تم تیره/روشن و زبان پیش‌فرض رابط کاربری',
+    runCmd: 'starmeet edit theme',
+  },
+  {
+    cmd: 'starmeet edit domain <domain>',
+    desc: 'ویرایش جداگانه دامنه یا IP سرور بدون دست زدن به بقیه تنظیمات',
+    runCmd: 'starmeet edit domain meet.company.ir',
+  },
+  {
+    cmd: 'starmeet edit security',
+    desc: 'ویرایش جداگانه احراز هویت میزبان (Auth) و اتاق انتظار (Lobby)',
+    runCmd: 'starmeet edit security',
+  },
+  {
+    cmd: 'starmeet port <http> <https> [udp]',
+    desc: 'تغییر جداگانه پورت‌های اجرا و به‌روزرسانی خودکار UFW و .env',
+    runCmd: 'starmeet port 8090 8450',
+  },
+  {
+    cmd: 'starmeet start | stop | restart | status',
+    desc: 'روشن، خاموش، ری‌استارت و مشاهده وضعیت کانتینرهای Docker',
+    runCmd: 'starmeet status',
+  },
+  {
+    cmd: 'starmeet user add|del|list',
+    desc: 'مدیریت کامل اکانت‌های ادمین / میزبان (Moderator) در Prosody',
+    runCmd: 'starmeet user list',
+  },
+  {
+    cmd: 'starmeet backup | ssl | logs | doctor',
+    desc: 'بکاپ‌گیری، تمدید SSL، مشاهده لاگ زنده و عیب‌یابی سیستم',
+    runCmd: 'starmeet doctor',
+  },
 ];
 
 export function CliSimulatorView({ cliState, onRunCommand }: CliSimulatorViewProps) {
   const [commandInput, setCommandInput] = useState('');
+  const [copiedUrl, setCopiedUrl] = useState<'meet' | 'admin' | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -53,13 +116,25 @@ export function CliSimulatorView({ cliState, onRunCommand }: CliSimulatorViewPro
   };
 
   const isRunning = cliState.status === 'running';
+  const meetUrl = getSimPublicUrl(cliState);
+  const adminUrl = getSimAdminUrl(cliState);
+
+  const handleCopy = async (kind: 'meet' | 'admin', value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedUrl(kind);
+      setTimeout(() => setCopiedUrl(null), 1600);
+    } catch {
+      setCopiedUrl(null);
+    }
+  };
 
   return (
     <div className="space-y-6">
-      {/* Live Service Control Strip */}
-      <section className="bg-white border border-slate-200 rounded-xl p-5">
+      {/* Live Service Control & Admin Links Strip */}
+      <section className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 flex-1 min-w-[280px]">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-5 flex-1 min-w-[280px]">
             <div>
               <div className="text-xs text-slate-500">وضعیت فعلی سرویس</div>
               <div
@@ -97,6 +172,14 @@ export function CliSimulatorView({ cliState, onRunCommand }: CliSimulatorViewPro
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => onRunCommand('starmeet')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ListTree className="w-3.5 h-3.5" aria-hidden="true" />
+              باز کردن منوی starmeet
+            </button>
+            <button
+              type="button"
               onClick={() => onRunCommand(isRunning ? 'starmeet stop' : 'starmeet start')}
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 isRunning
@@ -105,7 +188,7 @@ export function CliSimulatorView({ cliState, onRunCommand }: CliSimulatorViewPro
               }`}
             >
               <Power className="w-3.5 h-3.5" aria-hidden="true" />
-              {isRunning ? 'خاموش کردن سرویس' : 'روشن کردن سرویس'}
+              {isRunning ? 'خاموش کردن' : 'روشن کردن'}
             </button>
             <button
               type="button"
@@ -114,6 +197,61 @@ export function CliSimulatorView({ cliState, onRunCommand }: CliSimulatorViewPro
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               ری‌استارت
+            </button>
+          </div>
+        </div>
+
+        {/* Meet & Admin Panel Quick URLs */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-4 border-t border-slate-100">
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-lg min-w-0">
+            <div className="min-w-0">
+              <div className="text-[11px] text-slate-500">آدرس اصلی میت (Meet URL)</div>
+              <div className="text-xs font-mono text-slate-900 truncate mt-0.5" dir="ltr" data-testid="cli-meet-url">
+                {meetUrl}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleCopy('meet', meetUrl)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {copiedUrl === 'meet' ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+                  کپی شد
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  کپی
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-lg min-w-0">
+            <div className="min-w-0">
+              <div className="text-[11px] text-slate-500">لینک پنل ادمین (Admin Panel)</div>
+              <div className="text-xs font-mono text-blue-700 truncate mt-0.5" dir="ltr" data-testid="cli-admin-url">
+                {adminUrl}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleCopy('admin', adminUrl)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {copiedUrl === 'admin' ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+                  کپی شد
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  کپی
+                </>
+              )}
             </button>
           </div>
         </div>
@@ -126,7 +264,7 @@ export function CliSimulatorView({ cliState, onRunCommand }: CliSimulatorViewPro
             <div className="flex items-center gap-2">
               <TerminalIcon className="w-4 h-4 text-slate-600" aria-hidden="true" />
               <h2 className="text-sm font-semibold text-slate-900">
-                شبیه‌ساز تعاملی دستور starmeet و نصب‌کننده
+                شبیه‌ساز تعاملی منوی starmeet و ویرایش‌های جداگانه
               </h2>
             </div>
             <button
@@ -144,7 +282,11 @@ export function CliSimulatorView({ cliState, onRunCommand }: CliSimulatorViewPro
                 key={item.cmd}
                 type="button"
                 onClick={() => onRunCommand(item.cmd)}
-                className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  item.highlight
+                    ? 'bg-blue-600 text-white hover:bg-blue-700'
+                    : 'text-slate-700 bg-slate-100 hover:bg-slate-200'
+                }`}
               >
                 {item.label}
               </button>
@@ -155,7 +297,7 @@ export function CliSimulatorView({ cliState, onRunCommand }: CliSimulatorViewPro
         {/* Terminal Output */}
         <div
           ref={scrollRef}
-          className="bg-slate-950 text-slate-100 p-4 h-[340px] overflow-y-auto font-mono text-xs leading-6 code-scroll"
+          className="bg-slate-950 text-slate-100 p-4 h-[380px] overflow-y-auto font-mono text-xs leading-6 code-scroll"
           dir="ltr"
           data-testid="cli-terminal-output"
         >
@@ -194,7 +336,7 @@ export function CliSimulatorView({ cliState, onRunCommand }: CliSimulatorViewPro
             aria-label="ورودی دستور خط فرمان starmeet"
             value={commandInput}
             onChange={(e) => setCommandInput(e.target.value)}
-            placeholder="starmeet status"
+            placeholder="starmeet  (or 0-20, starmeet links, starmeet edit name AriaMeet)"
             className="flex-1 bg-transparent text-xs font-mono text-white placeholder:text-slate-500 outline-none"
           />
           <button
@@ -210,9 +352,9 @@ export function CliSimulatorView({ cliState, onRunCommand }: CliSimulatorViewPro
       {/* Complete CLI Reference Table */}
       <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200">
-          <h3 className="text-sm font-semibold text-slate-900">مرجع کامل دستورات ابزار starmeet</h3>
+          <h3 className="text-sm font-semibold text-slate-900">مرجع کامل دستورات منوی starmeet و ویرایش‌های جداگانه</h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            پس از نصب، فایل bin/starmeet در مسیر /usr/local/bin/starmeet لینک می‌شود و از هر پوشه‌ای قابل اجراست.
+            با اجرای دستور starmeet به تنهایی، منوی کامل عددی همراه با لینک میت و پنل ادمین در ترمینال باز می‌شود.
           </p>
         </div>
 
@@ -226,36 +368,23 @@ export function CliSimulatorView({ cliState, onRunCommand }: CliSimulatorViewPro
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {CLI_REFERENCE.map((row) => {
-                const runnableCmd = row.cmd.includes('<')
-                  ? row.cmd.startsWith('starmeet port')
-                    ? 'starmeet port 8090 8450'
-                    : row.cmd.startsWith('starmeet user add')
-                      ? 'starmeet user add sara'
-                      : row.cmd.startsWith('starmeet user del')
-                        ? 'starmeet user del sara'
-                        : row.cmd.startsWith('starmeet logs')
-                          ? 'starmeet logs web'
-                          : 'starmeet backup'
-                  : row.cmd.split(' ')[0] + ' ' + (row.cmd.split(' ')[1] || '');
-                return (
-                  <tr key={row.cmd} className="hover:bg-slate-50/80">
-                    <td className="py-3 px-5 font-mono text-slate-900 whitespace-nowrap" dir="ltr">
-                      {row.cmd}
-                    </td>
-                    <td className="py-3 px-5 text-slate-600">{row.desc}</td>
-                    <td className="py-3 px-5">
-                      <button
-                        type="button"
-                        onClick={() => onRunCommand(runnableCmd)}
-                        className="text-xs font-medium text-blue-600 hover:text-blue-800 whitespace-nowrap cursor-pointer"
-                      >
-                        اجرا در ترمینال
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
+              {CLI_REFERENCE.map((row) => (
+                <tr key={row.cmd} className="hover:bg-slate-50/80">
+                  <td className="py-3 px-5 font-mono text-slate-900 whitespace-nowrap" dir="ltr">
+                    {row.cmd}
+                  </td>
+                  <td className="py-3 px-5 text-slate-600">{row.desc}</td>
+                  <td className="py-3 px-5">
+                    <button
+                      type="button"
+                      onClick={() => onRunCommand(row.runCmd)}
+                      className="text-xs font-medium text-blue-600 hover:text-blue-800 whitespace-nowrap cursor-pointer"
+                    >
+                      اجرا در ترمینال
+                    </button>
+                  </td>
+                </tr>
+              ))}
             </tbody>
           </table>
         </div>

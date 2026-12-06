@@ -272,6 +272,7 @@ apply_branding_and_logo() {
   fi
 
   local safe_app_js="${APP_NAME//\'/\\\'}"
+  local safe_sub_js="${WELCOME_SUBTITLE//\'/\\\'}"
   local lobby_bool="false"
   [[ "${ENABLE_LOBBY_YN,,}" == "y" ]] && lobby_bool="true"
 
@@ -328,6 +329,7 @@ html[lang^="fa"], body.welcome-page {
   color: #FFFFFF !important;
 }
 .watermark.leftwatermark {
+  background-image: url('../images/watermark.png') !important;
   background-size: contain !important;
   background-repeat: no-repeat !important;
   background-position: left center !important;
@@ -339,17 +341,101 @@ html[lang^="fa"], body.welcome-page {
 }
 EOF
 
-  cat > "${INSTALL_DIR}/branding/head.html" <<EOF
+  cat > "${INSTALL_DIR}/branding/title.html" <<EOF
 <title>${APP_NAME}</title>
 <meta property="og:title" content="${APP_NAME}" />
 <meta property="og:description" content="${WELCOME_SUBTITLE}" />
 <meta property="og:image" content="images/og-preview.png" />
-<link rel="icon" type="image/x-icon" href="images/favicon.ico" />
+<link rel="icon" type="image/x-icon" href="favicon.ico" />
+<link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
-<link rel="stylesheet" href="css/custom.css" />
 EOF
 
-  ok "Branding and resized logos applied."
+  cat > "${INSTALL_DIR}/branding/head.html" <<EOF
+<title>${APP_NAME}</title>
+<link rel="icon" type="image/x-icon" href="favicon.ico" />
+<link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
+<link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
+<link rel="stylesheet" href="css/custom.css" />
+<script>
+  (function () {
+    var brandName = '${safe_app_js}';
+    var brandSub = '${safe_sub_js}';
+    function applyBrand() {
+      if (document.title !== brandName) document.title = brandName;
+      var h1 = document.querySelector('.welcome .header-text-title, .welcome-page .header-text-title');
+      if (h1 && h1.textContent !== brandName) h1.textContent = brandName;
+      var sub = document.querySelector('.welcome .header-text-subtitle, .welcome-page .header-text-subtitle');
+      if (sub && brandSub && sub.textContent !== brandSub) sub.textContent = brandSub;
+    }
+    window.addEventListener('DOMContentLoaded', applyBrand);
+    new MutationObserver(applyBrand).observe(document.documentElement, { childList: true, subtree: true });
+  })();
+</script>
+EOF
+
+  cat > "${INSTALL_DIR}/branding/admin.html" <<EOF
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${APP_NAME} — پنل مدیریت</title>
+  <link rel="icon" type="image/x-icon" href="../favicon.ico" />
+  <style>
+    :root { --primary: ${PRIMARY_COLOR}; }
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:#0B1120; color:#F8FAFC; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
+    .card { width:100%; max-width:640px; background:#111827; border:1px solid #1F2937; border-radius:16px; padding:28px; }
+    .head { display:flex; align-items:center; gap:14px; margin-bottom:20px; }
+    .head img { width:48px; height:48px; border-radius:12px; object-fit:contain; background:rgba(255,255,255,0.06); padding:4px; }
+    h1 { margin:0; font-size:20px; }
+    p { margin:4px 0 0; color:#94A3B8; font-size:13px; }
+    .row { display:flex; gap:8px; margin:18px 0; }
+    input { flex:1; padding:10px 14px; border-radius:10px; border:1px solid #334155; background:#0F172A; color:#F8FAFC; font-size:14px; }
+    button, a.btn { padding:10px 16px; border-radius:10px; border:0; background:var(--primary); color:#fff; font-weight:600; font-size:13px; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; }
+    .meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:16px; padding-top:16px; border-top:1px solid #1F2937; font-size:12px; color:#CBD5E1; }
+    code { font-family: monospace; background:#0F172A; padding:2px 6px; border-radius:6px; color:#93C5FD; direction:ltr; display:inline-block; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="head">
+      <img src="../images/logo-192.png" alt="${APP_NAME}" />
+      <div>
+        <h1>پنل مدیریت ${APP_NAME}</h1>
+        <p>${WELCOME_SUBTITLE}</p>
+      </div>
+    </div>
+    <div class="row">
+      <input id="room" type="text" placeholder="نام اتاق جدید (مثلاً team-sync)..." value="admin-room" />
+      <button onclick="openRoom()">ساخت و ورود به جلسه</button>
+    </div>
+    <div class="row">
+      <a class="btn" href="../">صفحه اصلی ${APP_NAME}</a>
+      <button style="background:#1E293B" onclick="copyInvite()">کپی لینک دعوت</button>
+    </div>
+    <div class="meta">
+      <div>آدرس اصلی: <code>${public_url}</code></div>
+      <div>پورت‌ها: <code>${HTTP_PORT} / ${HTTPS_PORT}</code></div>
+      <div>پورت مدیا: <code>${JVB_PORT}/udp</code></div>
+      <div>مدیریت سرور: <code>starmeet</code></div>
+    </div>
+  </main>
+  <script>
+    function getRoomUrl() {
+      var name = (document.getElementById('room').value || 'meeting').trim().replace(/\s+/g, '-');
+      return window.location.origin + '/' + encodeURIComponent(name);
+    }
+    function openRoom() { window.location.href = getRoomUrl(); }
+    function copyInvite() {
+      navigator.clipboard.writeText(getRoomUrl()).then(function () { alert('لینک دعوت کپی شد: ' + getRoomUrl()); });
+    }
+  </script>
+</body>
+</html>
+EOF
+
+  ok "Branding, favicon, title, and admin panel applied."
 }
 
 configure_firewall_and_backup() {
@@ -395,12 +481,19 @@ install_cli_and_start() {
     fi
   fi
 
-  printf "\n${C_GREEN}${C_BOLD}====================================================${C_RESET}\n"
+  local final_url="https://${PUBLIC_DOMAIN}:${HTTPS_PORT}"
+  if [[ "${HTTPS_PORT}" == "443" || "${SSL_MODE}" == "reverse-proxy" ]]; then
+    final_url="https://${PUBLIC_DOMAIN}"
+  fi
+
+  printf "\n${C_GREEN}${C_BOLD}============================================================${C_RESET}\n"
   printf "${C_GREEN}${C_BOLD}  ${APP_NAME} is now live!${C_RESET}\n"
-  printf "  URL:       https://${PUBLIC_DOMAIN}:${HTTPS_PORT}\n"
-  printf "  HTTP Port: ${HTTP_PORT} | HTTPS Port: ${HTTPS_PORT} | UDP: ${JVB_PORT}\n"
-  printf "  Manage:    starmeet status | start | stop | restart | rebrand | port | logs\n"
-  printf "${C_GREEN}${C_BOLD}====================================================${C_RESET}\n"
+  printf "  Meet URL:     ${final_url}\n"
+  printf "  Admin Panel:  ${final_url}/admin/\n"
+  printf "  HTTP URL:     http://${PUBLIC_DOMAIN}:${HTTP_PORT}\n"
+  printf "  Media UDP:    ${PUBLIC_DOMAIN}:${JVB_PORT}/udp\n"
+  printf "  CLI Menu:     Run 'starmeet' anytime for full management menu\n"
+  printf "${C_GREEN}${C_BOLD}============================================================${C_RESET}\n"
 }
 
 main() {

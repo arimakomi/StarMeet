@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StarMeet — پنل مدیریت</title>
+  <link rel="icon" type="image/x-icon" href="../favicon.ico" />
+  <style>
+    :root { --primary: #2563EB; }
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:#0B1120; color:#F8FAFC; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
+    .card { width:100%; max-width:640px; background:#111827; border:1px solid #1F2937; border-radius:16px; padding:28px; }
+    .head { display:flex; align-items:center; gap:14px; margin-bottom:20px; }
+    .head img { width:48px; height:48px; border-radius:12px; object-fit:contain; background:rgba(255,255,255,0.06); padding:4px; }
+    h1 { margin:0; font-size:20px; }
+    p { margin:4px 0 0; color:#94A3B8; font-size:13px; }
+    .row { display:flex; gap:8px; margin:18px 0; }
+    input { flex:1; padding:10px 14px; border-radius:10px; border:1px solid #334155; background:#0F172A; color:#F8FAFC; font-size:14px; }
+    button, a.btn { padding:10px 16px; border-radius:10px; border:0; background:var(--primary); color:#fff; font-weight:600; font-size:13px; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; }
+    .meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:16px; padding-top:16px; border-top:1px solid #1F2937; font-size:12px; color:#CBD5E1; }
+    code { font-family: monospace; background:#0F172A; padding:2px 6px; border-radius:6px; color:#93C5FD; direction:ltr; display:inline-block; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="head">
+      <img src="../images/logo-192.png" alt="StarMeet" />
+      <div>
+        <h1>پنل مدیریت StarMeet</h1>
+        <p>پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا</p>
+      </div>
+    </div>
+    <div class="row">
+      <input id="room" type="text" placeholder="نام اتاق جدید (مثلاً team-sync)..." value="admin-room" />
+      <button onclick="openRoom()">ساخت و ورود به جلسه</button>
+    </div>
+    <div class="row">
+      <a class="btn" href="../">صفحه اصلی StarMeet</a>
+      <button style="background:#1E293B" onclick="copyInvite()">کپی لینک دعوت</button>
+    </div>
+    <div class="meta">
+      <div>آدرس اصلی: <code>https://meet.example.com:8443</code></div>
+      <div>پورت‌ها: <code>8080 / 8443</code></div>
+      <div>پورت مدیا: <code>10000/udp</code></div>
+      <div>مدیریت سرور: <code>starmeet</code></div>
+    </div>
+  </main>
+  <script>
+    function getRoomUrl() {
+      var name = (document.getElementById('room').value || 'meeting').trim().replace(/\s+/g, '-');
+      return window.location.origin + '/' + encodeURIComponent(name);
+    }
+    function openRoom() { window.location.href = getRoomUrl(); }
+    function copyInvite() {
+      navigator.clipboard.writeText(getRoomUrl()).then(function () { alert('لینک دعوت کپی شد: ' + getRoomUrl()); });
+    }
+  </script>
+</body>
+</html>

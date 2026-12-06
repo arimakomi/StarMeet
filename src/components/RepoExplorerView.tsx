@@ -1,26 +1,37 @@
 import { useMemo, useState } from 'react';
-import { Check, Copy, Download, FileCode, GitBranch, Search } from 'lucide-react';
+import { BookOpen, Check, Copy, Download, FileCode, GitBranch, Search } from 'lucide-react';
 import type { RepoFile, StarMeetConfig } from '../lib/types';
+import { ReadmePreviewPanel } from './ReadmePreviewPanel';
 
 interface RepoExplorerViewProps {
   files: RepoFile[];
   config: StarMeetConfig;
   selectedPath: string;
+  logoPreviewUrl: string | null;
   onSelectPath: (path: string) => void;
   onDownloadZip: () => void;
 }
+
+type RepoSubTab = 'files' | 'readme';
 
 export function RepoExplorerView({
   files,
   config,
   selectedPath,
+  logoPreviewUrl,
   onSelectPath,
   onDownloadZip,
 }: RepoExplorerViewProps) {
+  const [activeTab, setActiveTab] = useState<RepoSubTab>('files');
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedFile, setCopiedFile] = useState(false);
   const [copiedGit, setCopiedGit] = useState(false);
   const [showGitGuide, setShowGitGuide] = useState(false);
+
+  const readmeFile = useMemo(
+    () => files.find((f) => f.path === 'README.md') ?? files[0],
+    [files],
+  );
 
   const filteredFiles = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -65,16 +76,29 @@ git push -u origin main`;
     }
   };
 
-  const handleDownloadSingleFile = () => {
-    const blob = new Blob([activeFile.content], { type: 'text/plain;charset=utf-8' });
+  const triggerFileDownload = (filename: string, content: string) => {
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = activeFile.path.split('/').pop() || 'file.txt';
+    link.download = filename;
     document.body.appendChild(link);
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadSingleFile = () => {
+    triggerFileDownload(activeFile.path.split('/').pop() || 'file.txt', activeFile.content);
+  };
+
+  const handleDownloadReadme = () => {
+    triggerFileDownload('README.md', readmeFile.content);
+  };
+
+  const handleOpenRawReadme = () => {
+    onSelectPath('README.md');
+    setActiveTab('files');
   };
 
   return (
@@ -156,8 +180,61 @@ git push -u origin main`;
         )}
       </section>
 
-      {/* Explorer Split Pane */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      {/* Sub-Navigation Tabs: Code Files vs Live README.md Preview */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg"
+          role="tablist"
+          aria-label="نمای ریپازیتوری"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'files'}
+            onClick={() => setActiveTab('files')}
+            className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'files'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <FileCode className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            فایل‌ها و سورس کد ({files.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'readme'}
+            onClick={() => setActiveTab('readme')}
+            className={`inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'readme'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            پیش‌نمایش زنده README.md
+          </button>
+        </div>
+
+        <span className="text-xs text-slate-500">
+          {activeTab === 'readme'
+            ? 'هر تغییری در بخش سفارشی‌سازی، بلافاصله در این پیش‌نمایش اعمال می‌شود.'
+            : 'انتخاب هر فایل برای بررسی کد، کپی یا ذخیره تکی.'}
+        </span>
+      </div>
+
+      {activeTab === 'readme' ? (
+        <ReadmePreviewPanel
+          markdown={readmeFile.content}
+          config={config}
+          logoPreviewUrl={logoPreviewUrl}
+          onOpenRawCode={handleOpenRawReadme}
+          onDownloadReadme={handleDownloadReadme}
+        />
+      ) : (
+        /* Explorer Split Pane */
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* File List Sidebar */}
         <section className="lg:col-span-4 bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="p-3.5 border-b border-slate-200">
@@ -290,7 +367,8 @@ git push -u origin main`;
             </table>
           </div>
         </section>
-      </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -47,6 +47,7 @@ button[class*="primary"] {
 
 /* Normalized Watermark Placement */
 .watermark.leftwatermark {
+  background-image: url('../images/watermark.png') !important;
   background-size: contain !important;
   background-repeat: no-repeat !important;
   background-position: left center !important;

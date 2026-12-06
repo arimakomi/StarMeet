@@ -75,28 +75,82 @@ test('generateRepositoryFiles produces complete github.com/arimakomi/starmeet re
 
   const cliBin = byPath.get('bin/starmeet');
   assert.ok(cliBin?.executable);
-  for (const cmd of ['start)', 'stop)', 'restart)', 'status)', 'port)', 'rebrand)', 'user)', 'backup)', 'doctor)']) {
-    assert.ok(cliBin.content.includes(cmd), `CLI missing command handler ${cmd}`);
+  for (const token of [
+    'cmd_menu',
+    'print_links_banner',
+    'cmd_edit_name',
+    'cmd_edit_subtitle',
+    'cmd_edit_logo',
+    'cmd_edit_color',
+    'cmd_edit_theme',
+    'cmd_edit_domain',
+    'cmd_edit_security',
+    '/admin/',
+    'start)',
+    'stop)',
+    'restart)',
+    'status)',
+    'menu)',
+    'links)',
+    'edit)',
+    'port)',
+    'rebrand)',
+    'user)',
+    'backup)',
+    'doctor)',
+  ]) {
+    assert.ok(cliBin.content.includes(token), `CLI missing handler or helper: ${token}`);
   }
 
   const compose = byPath.get('docker-compose.yml');
   assert.ok(compose?.content.includes('${HTTP_PORT:-8090}:80'));
   assert.ok(compose?.content.includes('${HTTPS_PORT:-8450}:443'));
   assert.ok(compose?.content.includes('${JVB_PORT:-10050}:10000/udp'));
+  assert.ok(compose?.content.includes('./branding/title.html:/usr/share/jitsi-meet/title.html:ro'));
+  assert.ok(compose?.content.includes('./branding/head.html:/usr/share/jitsi-meet/head.html:ro'));
+  assert.ok(compose?.content.includes('./branding/admin.html:/usr/share/jitsi-meet/admin/index.html:ro'));
+  assert.ok(compose?.content.includes('./branding/assets/favicon.ico:/usr/share/jitsi-meet/favicon.ico:ro'));
+  assert.ok(compose?.content.includes('./branding/assets/favicon.ico:/usr/share/jitsi-meet/images/favicon.ico:ro'));
 
   const customCss = byPath.get('branding/custom.css');
   assert.ok(customCss?.content.includes('--starmeet-primary: #059669;'));
+  assert.ok(customCss?.content.includes("background-image: url('../images/watermark.png') !important;"));
+
+  const titleHtml = byPath.get('branding/title.html');
+  assert.ok(titleHtml?.content.includes('<title>ArtinMeet</title>'));
+  assert.ok(titleHtml?.content.includes('favicon.ico'));
+
+  const adminHtml = byPath.get('branding/admin.html');
+  assert.ok(adminHtml?.content.includes('ArtinMeet'));
 });
 
 test('sanitizeShellSingleQuote escapes single quotes safely', () => {
   assert.equal(sanitizeShellSingleQuote("Ali's Meet"), "Ali'\\''s Meet");
 });
 
-test('CLI simulator updates power state, ports, and Prosody host users deterministically', () => {
+test('CLI simulator opens full interactive menu, shows Admin Panel links, and supports separate edits', () => {
   let cli = createInitialCliState(DEFAULT_CONFIG);
   assert.equal(cli.status, 'running');
 
-  cli = executeCliCommand(cli, 'starmeet stop', DEFAULT_CONFIG).nextState;
+  // Bare "starmeet" opens full numbered menu + Admin Panel link
+  const menuRes = executeCliCommand(cli, 'starmeet', DEFAULT_CONFIG);
+  assert.equal(menuRes.nextState.menuActive, true);
+  assert.ok(menuRes.nextState.history.some((l) => l.text.includes('Admin Panel:')));
+  assert.ok(menuRes.nextState.history.some((l) => l.text.includes('/admin/')));
+  assert.ok(menuRes.nextState.history.some((l) => l.text.includes('6) Edit Meet Name')));
+
+  // Separate edit: name
+  const nameRes = executeCliCommand(menuRes.nextState, 'starmeet edit name ParsMeet', DEFAULT_CONFIG);
+  assert.equal(nameRes.nextState.appName, 'ParsMeet');
+  assert.deepEqual(nameRes.patchConfig, { appName: 'ParsMeet' });
+
+  // Separate edit: color
+  const colorRes = executeCliCommand(nameRes.nextState, 'starmeet edit color #059669', DEFAULT_CONFIG);
+  assert.equal(colorRes.nextState.primaryColor, '#059669');
+  assert.deepEqual(colorRes.patchConfig, { primaryColor: '#059669' });
+
+  // Numeric menu choice "2" stops service
+  cli = executeCliCommand(colorRes.nextState, '2', DEFAULT_CONFIG).nextState;
   assert.equal(cli.status, 'stopped');
 
   const statusStopped = executeCliCommand(cli, 'starmeet status', DEFAULT_CONFIG).nextState;
@@ -140,3 +194,34 @@ test('buildZipArchive generates valid PKZIP signatures, CRC32, and Unix executab
   assert.equal(zip[eocdOffset + 2], 0x05);
   assert.equal(zip[eocdOffset + 3], 0x06);
 });
+
+test('markdownParser safely parses generated README hero, tables, code fences, anchors, and strips unsafe hrefs', async () => {
+  const { isSafeHref, parseInlineTokens, parseMarkdownBlocks } = await import('./markdownParser');
+
+  assert.equal(isSafeHref('https://github.com/arimakomi/starmeet'), true);
+  assert.equal(isSafeHref('#quick-install'), true);
+  assert.equal(isSafeHref('javascript:alert(1)'), false);
+
+  const inline = parseInlineTokens('Install **StarMeet** via `install.sh` [bad](javascript:alert(1))');
+  assert.equal(inline.some((t) => t.type === 'bold' && t.value === 'StarMeet'), true);
+  assert.equal(inline.some((t) => t.type === 'code' && t.value === 'install.sh'), true);
+  assert.equal(inline.some((t) => t.type === 'link'), false);
+
+  const readme = generateRepositoryFiles({
+    ...DEFAULT_CONFIG,
+    appName: 'ParsMeet',
+    httpsPort: 9443,
+  }).find((f) => f.path === 'README.md');
+  assert.ok(readme);
+
+  const blocks = parseMarkdownBlocks(readme.content);
+  const hero = blocks.find((b) => b.type === 'hero');
+  assert.ok(hero && hero.type === 'hero');
+  assert.equal(hero.title, 'ParsMeet');
+  assert.ok(hero.tocLinks.length >= 5);
+
+  assert.ok(blocks.some((b) => b.type === 'table' && b.rows.length > 0));
+  assert.ok(blocks.some((b) => b.type === 'code' && b.code.includes('install.sh')));
+  assert.ok(blocks.some((b) => b.type === 'heading' && b.anchorId === 'quick-install'));
+});
+

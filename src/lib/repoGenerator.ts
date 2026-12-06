@@ -403,6 +403,7 @@ apply_branding_and_logo() {
   fi
 
   local safe_app_js="\${APP_NAME//\\'/\\\\\\'}"
+  local safe_sub_js="\${WELCOME_SUBTITLE//\\'/\\\\\\'}"
   local lobby_bool="false"
   [[ "\${ENABLE_LOBBY_YN,,}" == "y" ]] && lobby_bool="true"
 
@@ -459,6 +460,7 @@ html[lang^="fa"], body.welcome-page {
   color: #FFFFFF !important;
 }
 .watermark.leftwatermark {
+  background-image: url('../images/watermark.png') !important;
   background-size: contain !important;
   background-repeat: no-repeat !important;
   background-position: left center !important;
@@ -470,17 +472,101 @@ html[lang^="fa"], body.welcome-page {
 }
 EOF
 
-  cat > "\${INSTALL_DIR}/branding/head.html" <<EOF
+  cat > "\${INSTALL_DIR}/branding/title.html" <<EOF
 <title>\${APP_NAME}</title>
 <meta property="og:title" content="\${APP_NAME}" />
 <meta property="og:description" content="\${WELCOME_SUBTITLE}" />
 <meta property="og:image" content="images/og-preview.png" />
-<link rel="icon" type="image/x-icon" href="images/favicon.ico" />
+<link rel="icon" type="image/x-icon" href="favicon.ico" />
+<link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
-<link rel="stylesheet" href="css/custom.css" />
 EOF
 
-  ok "Branding and resized logos applied."
+  cat > "\${INSTALL_DIR}/branding/head.html" <<EOF
+<title>\${APP_NAME}</title>
+<link rel="icon" type="image/x-icon" href="favicon.ico" />
+<link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
+<link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
+<link rel="stylesheet" href="css/custom.css" />
+<script>
+  (function () {
+    var brandName = '\${safe_app_js}';
+    var brandSub = '\${safe_sub_js}';
+    function applyBrand() {
+      if (document.title !== brandName) document.title = brandName;
+      var h1 = document.querySelector('.welcome .header-text-title, .welcome-page .header-text-title');
+      if (h1 && h1.textContent !== brandName) h1.textContent = brandName;
+      var sub = document.querySelector('.welcome .header-text-subtitle, .welcome-page .header-text-subtitle');
+      if (sub && brandSub && sub.textContent !== brandSub) sub.textContent = brandSub;
+    }
+    window.addEventListener('DOMContentLoaded', applyBrand);
+    new MutationObserver(applyBrand).observe(document.documentElement, { childList: true, subtree: true });
+  })();
+</script>
+EOF
+
+  cat > "\${INSTALL_DIR}/branding/admin.html" <<EOF
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>\${APP_NAME} — پنل مدیریت</title>
+  <link rel="icon" type="image/x-icon" href="../favicon.ico" />
+  <style>
+    :root { --primary: \${PRIMARY_COLOR}; }
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:#0B1120; color:#F8FAFC; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
+    .card { width:100%; max-width:640px; background:#111827; border:1px solid #1F2937; border-radius:16px; padding:28px; }
+    .head { display:flex; align-items:center; gap:14px; margin-bottom:20px; }
+    .head img { width:48px; height:48px; border-radius:12px; object-fit:contain; background:rgba(255,255,255,0.06); padding:4px; }
+    h1 { margin:0; font-size:20px; }
+    p { margin:4px 0 0; color:#94A3B8; font-size:13px; }
+    .row { display:flex; gap:8px; margin:18px 0; }
+    input { flex:1; padding:10px 14px; border-radius:10px; border:1px solid #334155; background:#0F172A; color:#F8FAFC; font-size:14px; }
+    button, a.btn { padding:10px 16px; border-radius:10px; border:0; background:var(--primary); color:#fff; font-weight:600; font-size:13px; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; }
+    .meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:16px; padding-top:16px; border-top:1px solid #1F2937; font-size:12px; color:#CBD5E1; }
+    code { font-family: monospace; background:#0F172A; padding:2px 6px; border-radius:6px; color:#93C5FD; direction:ltr; display:inline-block; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="head">
+      <img src="../images/logo-192.png" alt="\${APP_NAME}" />
+      <div>
+        <h1>پنل مدیریت \${APP_NAME}</h1>
+        <p>\${WELCOME_SUBTITLE}</p>
+      </div>
+    </div>
+    <div class="row">
+      <input id="room" type="text" placeholder="نام اتاق جدید (مثلاً team-sync)..." value="admin-room" />
+      <button onclick="openRoom()">ساخت و ورود به جلسه</button>
+    </div>
+    <div class="row">
+      <a class="btn" href="../">صفحه اصلی \${APP_NAME}</a>
+      <button style="background:#1E293B" onclick="copyInvite()">کپی لینک دعوت</button>
+    </div>
+    <div class="meta">
+      <div>آدرس اصلی: <code>\${public_url}</code></div>
+      <div>پورت‌ها: <code>\${HTTP_PORT} / \${HTTPS_PORT}</code></div>
+      <div>پورت مدیا: <code>\${JVB_PORT}/udp</code></div>
+      <div>مدیریت سرور: <code>starmeet</code></div>
+    </div>
+  </main>
+  <script>
+    function getRoomUrl() {
+      var name = (document.getElementById('room').value || 'meeting').trim().replace(/\\s+/g, '-');
+      return window.location.origin + '/' + encodeURIComponent(name);
+    }
+    function openRoom() { window.location.href = getRoomUrl(); }
+    function copyInvite() {
+      navigator.clipboard.writeText(getRoomUrl()).then(function () { alert('لینک دعوت کپی شد: ' + getRoomUrl()); });
+    }
+  </script>
+</body>
+</html>
+EOF
+
+  ok "Branding, favicon, title, and admin panel applied."
 }
 
 configure_firewall_and_backup() {
@@ -526,12 +612,19 @@ install_cli_and_start() {
     fi
   fi
 
-  printf "\\n\${C_GREEN}\${C_BOLD}====================================================\${C_RESET}\\n"
+  local final_url="https://\${PUBLIC_DOMAIN}:\${HTTPS_PORT}"
+  if [[ "\${HTTPS_PORT}" == "443" || "\${SSL_MODE}" == "reverse-proxy" ]]; then
+    final_url="https://\${PUBLIC_DOMAIN}"
+  fi
+
+  printf "\\n\${C_GREEN}\${C_BOLD}============================================================\${C_RESET}\\n"
   printf "\${C_GREEN}\${C_BOLD}  \${APP_NAME} is now live!\${C_RESET}\\n"
-  printf "  URL:       https://\${PUBLIC_DOMAIN}:\${HTTPS_PORT}\\n"
-  printf "  HTTP Port: \${HTTP_PORT} | HTTPS Port: \${HTTPS_PORT} | UDP: \${JVB_PORT}\\n"
-  printf "  Manage:    starmeet status | start | stop | restart | rebrand | port | logs\\n"
-  printf "\${C_GREEN}\${C_BOLD}====================================================\${C_RESET}\\n"
+  printf "  Meet URL:     \${final_url}\\n"
+  printf "  Admin Panel:  \${final_url}/admin/\\n"
+  printf "  HTTP URL:     http://\${PUBLIC_DOMAIN}:\${HTTP_PORT}\\n"
+  printf "  Media UDP:    \${PUBLIC_DOMAIN}:\${JVB_PORT}/udp\\n"
+  printf "  CLI Menu:     Run 'starmeet' anytime for full management menu\\n"
+  printf "\${C_GREEN}\${C_BOLD}============================================================\${C_RESET}\\n"
 }
 
 main() {
@@ -553,7 +646,7 @@ function generateCliBin(config: StarMeetConfig): string {
   const repoFull = `${config.repoOwner}/${config.repoName}`;
   return `#!/usr/bin/env bash
 # ==============================================================================
-# starmeet — Management CLI for Custom Jitsi Meet
+# starmeet — Interactive Management Menu & CLI for Custom Jitsi Meet
 # Repository: https://github.com/${repoFull}
 # ==============================================================================
 set -euo pipefail
@@ -563,6 +656,8 @@ ENV_FILE="\${INSTALL_DIR}/.env"
 
 C_RESET='\\033[0m'
 C_BOLD='\\033[1m'
+C_DIM='\\033[2m'
+C_CYAN='\\033[0;36m'
 C_BLUE='\\033[0;34m'
 C_GREEN='\\033[0;32m'
 C_AMBER='\\033[0;33m'
@@ -571,10 +666,13 @@ C_RED='\\033[0;31m'
 info() { printf "\${C_BLUE}[starmeet]\${C_RESET} %s\\n" "$1"; }
 ok()   { printf "\${C_GREEN}[OK]\${C_RESET} %s\\n" "$1"; }
 warn() { printf "\${C_AMBER}[WARN]\${C_RESET} %s\\n" "$1"; }
-err()  { printf "\${C_RED}[ERR]\${C_RESET} %s\\n" "$1" >&2; exit 1; }
+err()  { printf "\${C_RED}[ERR]\${C_RESET} %s\\n" "$1" >&2; return 1; }
 
 load_env() {
-  [[ -f "\${ENV_FILE}" ]] || err "Configuration not found at \${ENV_FILE}. Run install.sh first."
+  if [[ ! -f "\${ENV_FILE}" ]]; then
+    printf "\${C_RED}[ERR]\${C_RESET} Configuration not found at \${ENV_FILE}. Run install.sh first.\\n" >&2
+    exit 1
+  fi
   # shellcheck disable=SC1090
   source "\${ENV_FILE}"
 }
@@ -583,44 +681,291 @@ compose() {
   docker compose --project-directory "\${INSTALL_DIR}" -f "\${INSTALL_DIR}/docker-compose.yml" "$@"
 }
 
+read_tty() {
+  local prompt="$1"
+  local var_name="$2"
+  local input=""
+  printf "%s" "\${prompt}"
+  if [[ -r /dev/tty ]]; then
+    read -r input </dev/tty || true
+  else
+    read -r input || true
+  fi
+  printf -v "\${var_name}" '%s' "\${input}"
+}
+
+get_service_state() {
+  local running
+  running="$(compose ps --status running --services 2>/dev/null | wc -l | tr -d ' ')"
+  if [[ "\${running:-0}" -ge 1 ]]; then
+    echo "RUNNING (\${running} containers)"
+  else
+    echo "STOPPED"
+  fi
+}
+
+get_moderator_list() {
+  compose exec -T prosody sh -c 'ls -1 /config/data/meet%2ejitsi/accounts/ 2>/dev/null | sed "s/\\.dat$//" | paste -sd ", " -' 2>/dev/null || echo "-"
+}
+
+print_links_banner() {
+  load_env
+  local state mods auth_label lobby_label admin_url http_url
+  state="$(get_service_state)"
+  mods="$(get_moderator_list)"
+  [[ -z "\${mods}" ]] && mods="(none — add with option 14)"
+  auth_label="OFF"; [[ "\${ENABLE_AUTH:-0}" == "1" ]] && auth_label="ON"
+  lobby_label="OFF"; [[ "\${ENABLE_LOBBY:-0}" == "1" ]] && lobby_label="ON"
+  admin_url="\${PUBLIC_URL%/}/admin/"
+  http_url="http://\${DOCKER_HOST_ADDRESS}:\${HTTP_PORT}"
+
+  printf "\\n\${C_CYAN}\${C_BOLD}================================================================\${C_RESET}\\n"
+  printf "\${C_BOLD}  StarMeet Control Center — %s\${C_RESET}\\n" "\${STARMEET_APP_NAME:-StarMeet}"
+  printf "\${C_CYAN}================================================================\${C_RESET}\\n"
+  printf "  Status:        \${C_GREEN}%s\${C_RESET}\\n" "\${state}"
+  printf "  Meet URL:      \${C_BOLD}%s\${C_RESET}\\n" "\${PUBLIC_URL}"
+  printf "  Admin Panel:   \${C_BOLD}%s\${C_RESET}\\n" "\${admin_url}"
+  printf "  HTTP Link:     %s\\n" "\${http_url}"
+  printf "  Media UDP:     %s:%s/udp\\n" "\${DOCKER_HOST_ADDRESS}" "\${JVB_PORT}"
+  printf "  Brand Color:   %s | Theme: %s | Lang: %s\\n" "\${STARMEET_PRIMARY_COLOR:-#2563EB}" "\${STARMEET_THEME_MODE:-dark}" "\${STARMEET_DEFAULT_LANG:-fa}"
+  printf "  Security:      Auth=%s | Lobby=%s | Moderators: %s\\n" "\${auth_label}" "\${lobby_label}" "\${mods}"
+  printf "  Config Path:   %s\\n" "\${ENV_FILE}"
+  printf "\${C_CYAN}================================================================\${C_RESET}\\n"
+}
+
+update_env_key() {
+  local key="$1"
+  local val="$2"
+  if grep -q "^\${key}=" "\${ENV_FILE}"; then
+    sed -i "s|^\${key}=.*|\${key}=\${val}|" "\${ENV_FILE}"
+  else
+    printf "%s=%s\\n" "\${key}" "\${val}" >> "\${ENV_FILE}"
+  fi
+}
+
+rebuild_branding_files() {
+  load_env
+  local bg_color="#0F172A"
+  local card_color="#111827"
+  local text_color="#F8FAFC"
+  if [[ "\${STARMEET_THEME_MODE:-dark}" == "light" ]]; then
+    bg_color="#F8FAFC"
+    card_color="#FFFFFF"
+    text_color="#0F172A"
+  fi
+  local app_name="\${STARMEET_APP_NAME:-StarMeet}"
+  local subtitle="\${STARMEET_SUBTITLE:-}"
+  local primary="\${STARMEET_PRIMARY_COLOR:-#2563EB}"
+  local lang="\${STARMEET_DEFAULT_LANG:-fa}"
+  local lobby_bool="false"
+  [[ "\${ENABLE_LOBBY:-0}" == "1" ]] && lobby_bool="true"
+  local safe_app_js="\${app_name//\\'/\\\\\\'}"
+  local safe_sub_js="\${subtitle//\\'/\\\\\\'}"
+
+  cat > "\${INSTALL_DIR}/branding/custom-interface_config.js" <<EOF
+interfaceConfig.APP_NAME = '\${safe_app_js}';
+interfaceConfig.NATIVE_APP_NAME = '\${safe_app_js}';
+interfaceConfig.PROVIDER_NAME = '\${safe_app_js}';
+interfaceConfig.DEFAULT_BACKGROUND = '\${bg_color}';
+interfaceConfig.DEFAULT_WELCOME_PAGE_LOGO_URL = 'images/watermark.png';
+interfaceConfig.DEFAULT_LOGO_URL = 'images/watermark.png';
+interfaceConfig.JITSI_WATERMARK_LINK = '\${PUBLIC_URL}';
+interfaceConfig.BRAND_WATERMARK_LINK = '\${PUBLIC_URL}';
+interfaceConfig.SHOW_JITSI_WATERMARK = false;
+interfaceConfig.SHOW_WATERMARK_FOR_GUESTS = true;
+interfaceConfig.SHOW_BRAND_WATERMARK = true;
+interfaceConfig.SHOW_POWERED_BY = false;
+interfaceConfig.SHOW_PROMOTIONAL_CLOSE_PAGE = false;
+interfaceConfig.MOBILE_APP_PROMO = false;
+EOF
+
+  cat > "\${INSTALL_DIR}/branding/custom-config.js" <<EOF
+config.defaultLanguage = '\${lang}';
+config.subject = '\${safe_app_js}';
+config.disableDeepLinking = true;
+config.disableThirdPartyRequests = true;
+config.enableWelcomePage = true;
+config.enableClosePage = false;
+config.prejoinConfig = { enabled: true, hideDisplayName: false };
+config.lobby = { autoKnock: \${lobby_bool}, enableChat: \${lobby_bool} };
+config.analytics = { disabled: true };
+EOF
+
+  cat > "\${INSTALL_DIR}/branding/custom.css" <<EOF
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700&display=swap');
+:root {
+  --starmeet-primary: \${primary};
+  --starmeet-surface: \${bg_color};
+  --starmeet-card: \${card_color};
+  --starmeet-text: \${text_color};
+}
+html[lang^="fa"], body.welcome-page {
+  font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif !important;
+}
+.welcome .header {
+  background: linear-gradient(135deg, var(--starmeet-surface) 0%, var(--starmeet-primary) 160%) !important;
+  color: var(--starmeet-text) !important;
+}
+.welcome .welcome-page-button,
+.primary-button,
+[data-testid="prejoin.joinMeeting"] {
+  background-color: var(--starmeet-primary) !important;
+  border-color: var(--starmeet-primary) !important;
+  color: #FFFFFF !important;
+}
+.watermark.leftwatermark {
+  background-image: url('../images/watermark.png') !important;
+  background-size: contain !important;
+  background-repeat: no-repeat !important;
+  background-position: left center !important;
+  width: 140px !important;
+  height: 46px !important;
+}
+.toolbox-button[aria-pressed="true"] .toolbox-icon {
+  background-color: var(--starmeet-primary) !important;
+}
+EOF
+
+  cat > "\${INSTALL_DIR}/branding/title.html" <<EOF
+<title>\${app_name}</title>
+<meta property="og:title" content="\${app_name}" />
+<meta property="og:description" content="\${subtitle}" />
+<meta property="og:image" content="images/og-preview.png" />
+<link rel="icon" type="image/x-icon" href="favicon.ico" />
+<link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
+<link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
+EOF
+
+  cat > "\${INSTALL_DIR}/branding/head.html" <<EOF
+<title>\${app_name}</title>
+<link rel="icon" type="image/x-icon" href="favicon.ico" />
+<link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
+<link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
+<link rel="stylesheet" href="css/custom.css" />
+<script>
+  (function () {
+    var brandName = '\${safe_app_js}';
+    var brandSub = '\${safe_sub_js}';
+    function applyBrand() {
+      if (document.title !== brandName) document.title = brandName;
+      var h1 = document.querySelector('.welcome .header-text-title, .welcome-page .header-text-title');
+      if (h1 && h1.textContent !== brandName) h1.textContent = brandName;
+      var sub = document.querySelector('.welcome .header-text-subtitle, .welcome-page .header-text-subtitle');
+      if (sub && brandSub && sub.textContent !== brandSub) sub.textContent = brandSub;
+    }
+    window.addEventListener('DOMContentLoaded', applyBrand);
+    new MutationObserver(applyBrand).observe(document.documentElement, { childList: true, subtree: true });
+  })();
+</script>
+EOF
+
+  cat > "\${INSTALL_DIR}/branding/admin.html" <<EOF
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>\${app_name} — پنل مدیریت</title>
+  <link rel="icon" type="image/x-icon" href="../favicon.ico" />
+  <style>
+    :root { --primary: \${primary}; }
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:#0B1120; color:#F8FAFC; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
+    .card { width:100%; max-width:640px; background:#111827; border:1px solid #1F2937; border-radius:16px; padding:28px; }
+    .head { display:flex; align-items:center; gap:14px; margin-bottom:20px; }
+    .head img { width:48px; height:48px; border-radius:12px; object-fit:contain; background:rgba(255,255,255,0.06); padding:4px; }
+    h1 { margin:0; font-size:20px; }
+    p { margin:4px 0 0; color:#94A3B8; font-size:13px; }
+    .row { display:flex; gap:8px; margin:18px 0; }
+    input { flex:1; padding:10px 14px; border-radius:10px; border:1px solid #334155; background:#0F172A; color:#F8FAFC; font-size:14px; }
+    button, a.btn { padding:10px 16px; border-radius:10px; border:0; background:var(--primary); color:#fff; font-weight:600; font-size:13px; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; }
+    .meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:16px; padding-top:16px; border-top:1px solid #1F2937; font-size:12px; color:#CBD5E1; }
+    code { font-family: monospace; background:#0F172A; padding:2px 6px; border-radius:6px; color:#93C5FD; direction:ltr; display:inline-block; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="head">
+      <img src="../images/logo-192.png" alt="\${app_name}" />
+      <div>
+        <h1>پنل مدیریت \${app_name}</h1>
+        <p>\${subtitle}</p>
+      </div>
+    </div>
+    <div class="row">
+      <input id="room" type="text" placeholder="نام اتاق جدید (مثلاً team-sync)..." value="admin-room" />
+      <button onclick="openRoom()">ساخت و ورود به جلسه</button>
+    </div>
+    <div class="row">
+      <a class="btn" href="../">صفحه اصلی \${app_name}</a>
+      <button style="background:#1E293B" onclick="copyInvite()">کپی لینک دعوت</button>
+    </div>
+    <div class="meta">
+      <div>آدرس اصلی: <code>\${PUBLIC_URL}</code></div>
+      <div>پورت‌ها: <code>\${HTTP_PORT} / \${HTTPS_PORT}</code></div>
+      <div>پورت مدیا: <code>\${JVB_PORT}/udp</code></div>
+      <div>مدیریت سرور: <code>starmeet</code></div>
+    </div>
+  </main>
+  <script>
+    function getRoomUrl() {
+      var name = (document.getElementById('room').value || 'meeting').trim().replace(/\\s+/g, '-');
+      return window.location.origin + '/' + encodeURIComponent(name);
+    }
+    function openRoom() { window.location.href = getRoomUrl(); }
+    function copyInvite() {
+      navigator.clipboard.writeText(getRoomUrl()).then(function () { alert('لینک دعوت کپی شد: ' + getRoomUrl()); });
+    }
+  </script>
+</body>
+</html>
+EOF
+}
+
 cmd_help() {
   cat <<EOF
 StarMeet CLI — Custom Jitsi Meet Manager (github.com/${repoFull})
 
 Usage:
+  starmeet                         Open full interactive control menu + links
   starmeet <command> [options]
 
-Service Controls:
-  start                    Start all Jitsi Meet containers
-  stop                     Stop all Jitsi Meet containers cleanly
-  restart                  Restart all services
-  status                   Show container status, active ports, and URL
-  logs [service]           Stream live logs (web | prosody | jicofo | jvb)
+Service & Links:
+  menu                             Open full interactive control menu
+  links                            Show Meet URL, Admin Panel URL, ports & credentials info
+  start | stop | restart           Control Jitsi Meet containers
+  status                           Show status, links, and container table
+  logs [service]                   Stream live logs (web | prosody | jicofo | jvb)
 
-Customization & Network:
-  rebrand                  Update Meet Name, Logo (auto-resized), or Primary Color
-  port <http> <https> [udp] Change exposed HTTP, HTTPS, and JVB UDP ports
-  ssl                      Issue or renew SSL certificate (Let's Encrypt / self-signed)
+Separate Edits:
+  edit name [new_name]             Edit Meet / Brand Name only
+  edit logo [url_or_path]          Edit Logo & auto-resize all 6 sizes
+  edit color [#RRGGBB]             Edit Primary Color only
+  edit subtitle [text]             Edit Welcome Page Subtitle only
+  edit theme [dark|light] [fa|en]  Edit Theme Mode & Default Language
+  edit domain [domain_or_ip]       Edit Server Domain or Public IP
+  edit security                    Toggle Host Auth & Waiting Room Lobby
+  port <http> <https> [udp]        Change exposed HTTP, HTTPS, and JVB UDP ports
+  rebrand                          Edit Name + Logo + Color together
 
-Host Users (Prosody Auth):
-  user add <user> [pass]   Create a moderator account
-  user del <user>          Remove a moderator account
-  user list                List registered moderator accounts
-
-Maintenance:
-  backup                   Create timestamped backup archive
-  restore <archive.tar.gz> Restore configuration & branding from backup
-  doctor                   Run diagnostics (Docker, ports, UFW, SSL, disk)
-  update                   Pull latest Jitsi images and StarMeet CLI updates
-  uninstall                Remove StarMeet stack cleanly
+Admin Users & Maintenance:
+  user add <user> [pass]           Create a moderator/admin account
+  user del <user>                  Remove a moderator/admin account
+  user list                        List registered moderator accounts
+  ssl | backup | restore <file>    SSL & Backup management
+  doctor | update | uninstall      Diagnostics, updates, and clean removal
 EOF
+}
+
+cmd_links() {
+  print_links_banner
 }
 
 cmd_start() {
   load_env
   info "Starting \${STARMEET_APP_NAME:-StarMeet} on ports \${HTTP_PORT}/\${HTTPS_PORT}..."
   compose up -d
-  ok "All services are running. Access: \${PUBLIC_URL}"
+  ok "All services are running."
+  print_links_banner
 }
 
 cmd_stop() {
@@ -638,11 +983,8 @@ cmd_restart() {
 }
 
 cmd_status() {
-  load_env
-  printf "\${C_BOLD}Service:\${C_RESET}   %s\\n" "\${STARMEET_APP_NAME:-StarMeet}"
-  printf "\${C_BOLD}Public URL:\${C_RESET} %s\\n" "\${PUBLIC_URL}"
-  printf "\${C_BOLD}Ports:\${C_RESET}     HTTP=%s | HTTPS=%s | JVB=%s/udp\\n" "\${HTTP_PORT}" "\${HTTPS_PORT}" "\${JVB_PORT}"
-  printf "\${C_BOLD}Primary:\${C_RESET}   %s (%s mode)\\n\\n" "\${STARMEET_PRIMARY_COLOR}" "\${STARMEET_THEME_MODE}"
+  print_links_banner
+  printf "\\n"
   compose ps --format "table {{.Name}}\\t{{.Status}}\\t{{.Ports}}"
 }
 
@@ -656,25 +998,168 @@ cmd_logs() {
   fi
 }
 
-update_env_key() {
-  local key="$1"
-  local val="$2"
-  if grep -q "^\${key}=" "\${ENV_FILE}"; then
-    sed -i "s|^\${key}=.*|\${key}=\${val}|" "\${ENV_FILE}"
-  else
-    printf "%s=%s\\n" "\${key}" "\${val}" >> "\${ENV_FILE}"
+cmd_edit_name() {
+  load_env
+  local new_name="\${1:-}"
+  if [[ -z "\${new_name}" ]]; then
+    read_tty "New Meet / Brand Name [\${STARMEET_APP_NAME}]: " new_name
   fi
+  new_name="\${new_name:-\${STARMEET_APP_NAME}}"
+  update_env_key "STARMEET_APP_NAME" "\\"\${new_name}\\""
+  rebuild_branding_files
+  compose restart web
+  ok "Meet Name updated to '\${new_name}'."
+}
+
+cmd_edit_subtitle() {
+  load_env
+  local new_sub="\${1:-}"
+  if [[ -z "\${new_sub}" ]]; then
+    read_tty "New Welcome Subtitle [\${STARMEET_SUBTITLE}]: " new_sub
+  fi
+  new_sub="\${new_sub:-\${STARMEET_SUBTITLE}}"
+  update_env_key "STARMEET_SUBTITLE" "\\"\${new_sub}\\""
+  rebuild_branding_files
+  compose restart web
+  ok "Welcome Subtitle updated."
+}
+
+cmd_edit_logo() {
+  load_env
+  local new_logo="\${1:-}"
+  if [[ -z "\${new_logo}" ]]; then
+    read_tty "New Logo URL or local file path [\${STARMEET_LOGO_SOURCE}]: " new_logo
+  fi
+  new_logo="\${new_logo:-\${STARMEET_LOGO_SOURCE}}"
+  bash "\${INSTALL_DIR}/scripts/resize-logo.sh" "\${new_logo}" "\${INSTALL_DIR}/branding/assets" "\${STARMEET_PRIMARY_COLOR}" "\${STARMEET_APP_NAME}"
+  update_env_key "STARMEET_LOGO_SOURCE" "\\"\${new_logo}\\""
+  compose restart web
+  ok "Logo updated and auto-resized to all 6 Jitsi sizes (including site favicon)."
+}
+
+cmd_edit_color() {
+  load_env
+  local new_color="\${1:-}"
+  if [[ -z "\${new_color}" ]]; then
+    printf "Presets: 1) #2563EB  2) #059669  3) #0284C7  4) #E11D48  5) #D97706  6) #4F46E5\\n"
+    read_tty "New Primary Color Hex or 1-6 [\${STARMEET_PRIMARY_COLOR}]: " new_color
+  fi
+  case "\${new_color}" in
+    1) new_color="#2563EB" ;;
+    2) new_color="#059669" ;;
+    3) new_color="#0284C7" ;;
+    4) new_color="#E11D48" ;;
+    5) new_color="#D97706" ;;
+    6) new_color="#4F46E5" ;;
+    "") new_color="\${STARMEET_PRIMARY_COLOR}" ;;
+  esac
+  [[ "\${new_color}" =~ ^#?[0-9a-fA-F]{6}$ ]] || { err "Invalid Hex color (expected #RRGGBB)."; return 1; }
+  new_color="#\${new_color#\\#}"
+  update_env_key "STARMEET_PRIMARY_COLOR" "\\"\${new_color}\\""
+  bash "\${INSTALL_DIR}/scripts/resize-logo.sh" "\${STARMEET_LOGO_SOURCE}" "\${INSTALL_DIR}/branding/assets" "\${new_color}" "\${STARMEET_APP_NAME}"
+  rebuild_branding_files
+  compose restart web
+  ok "Primary color updated to \${new_color}."
+}
+
+cmd_edit_theme() {
+  load_env
+  local new_theme="\${1:-}"
+  local new_lang="\${2:-}"
+  if [[ -z "\${new_theme}" ]]; then
+    read_tty "Theme Mode [dark/light] (\${STARMEET_THEME_MODE}): " new_theme
+  fi
+  if [[ -z "\${new_lang}" ]]; then
+    read_tty "Default Language [fa/en] (\${STARMEET_DEFAULT_LANG}): " new_lang
+  fi
+  new_theme="\${new_theme:-\${STARMEET_THEME_MODE}}"
+  new_lang="\${new_lang:-\${STARMEET_DEFAULT_LANG}}"
+  update_env_key "STARMEET_THEME_MODE" "\\"\${new_theme}\\""
+  update_env_key "STARMEET_DEFAULT_LANG" "\\"\${new_lang}\\""
+  rebuild_branding_files
+  compose up -d --force-recreate web
+  ok "Theme (\${new_theme}) & Language (\${new_lang}) updated."
+}
+
+cmd_edit_domain() {
+  load_env
+  local new_domain="\${1:-}"
+  if [[ -z "\${new_domain}" ]]; then
+    read_tty "New Domain or Public IP [\${DOCKER_HOST_ADDRESS}]: " new_domain
+  fi
+  new_domain="\${new_domain:-\${DOCKER_HOST_ADDRESS}}"
+  local new_url="https://\${new_domain}:\${HTTPS_PORT}"
+  [[ "\${HTTPS_PORT}" == "443" || "\${STARMEET_SSL_MODE:-}" == "reverse-proxy" ]] && new_url="https://\${new_domain}"
+  update_env_key "DOCKER_HOST_ADDRESS" "\${new_domain}"
+  update_env_key "LETSENCRYPT_DOMAIN" "\${new_domain}"
+  update_env_key "PUBLIC_URL" "\${new_url}"
+  rebuild_branding_files
+  compose up -d --force-recreate web jvb
+  ok "Domain updated! New Meet URL: \${new_url} | Admin Panel: \${new_url}/admin/"
+}
+
+cmd_edit_security() {
+  load_env
+  local auth_yn lobby_yn
+  read_tty "Enable Host Authentication? [y/n] (current=\${ENABLE_AUTH:-0}): " auth_yn
+  read_tty "Enable Waiting Room Lobby? [y/n] (current=\${ENABLE_LOBBY:-0}): " lobby_yn
+  if [[ "\${auth_yn,,}" == "y" ]]; then
+    update_env_key "ENABLE_AUTH" "1"
+    update_env_key "ENABLE_GUESTS" "1"
+  elif [[ "\${auth_yn,,}" == "n" ]]; then
+    update_env_key "ENABLE_AUTH" "0"
+    update_env_key "ENABLE_GUESTS" "0"
+  fi
+  if [[ "\${lobby_yn,,}" == "y" ]]; then
+    update_env_key "ENABLE_LOBBY" "1"
+  elif [[ "\${lobby_yn,,}" == "n" ]]; then
+    update_env_key "ENABLE_LOBBY" "0"
+  fi
+  rebuild_branding_files
+  compose up -d --force-recreate web prosody jicofo
+  ok "Security settings (Auth / Lobby) applied."
+}
+
+cmd_edit() {
+  local field="\${1:-}"
+  shift || true
+  case "\${field}" in
+    name)     cmd_edit_name "$@" ;;
+    subtitle) cmd_edit_subtitle "$@" ;;
+    logo)     cmd_edit_logo "$@" ;;
+    color)    cmd_edit_color "$@" ;;
+    theme)    cmd_edit_theme "$@" ;;
+    domain)   cmd_edit_domain "$@" ;;
+    port)     cmd_port "$@" ;;
+    security) cmd_edit_security "$@" ;;
+    *)
+      err "Usage: starmeet edit <name|subtitle|logo|color|theme|domain|port|security>"
+      ;;
+  esac
 }
 
 cmd_port() {
   load_env
   local new_http="\${1:-}"
   local new_https="\${2:-}"
-  local new_jvb="\${3:-\${JVB_PORT}}"
+  local new_jvb="\${3:-}"
+
+  if [[ -z "\${new_http}" ]]; then
+    read_tty "New HTTP Port [\${HTTP_PORT}]: " new_http
+    new_http="\${new_http:-\${HTTP_PORT}}"
+  fi
+  if [[ -z "\${new_https}" ]]; then
+    read_tty "New HTTPS Port [\${HTTPS_PORT}]: " new_https
+    new_https="\${new_https:-\${HTTPS_PORT}}"
+  fi
+  if [[ -z "\${new_jvb}" ]]; then
+    read_tty "New JVB Media UDP Port [\${JVB_PORT}]: " new_jvb
+    new_jvb="\${new_jvb:-\${JVB_PORT}}"
+  fi
 
   [[ "\${new_http}" =~ ^[0-9]+$ && "\${new_https}" =~ ^[0-9]+$ && "\${new_jvb}" =~ ^[0-9]+$ ]] || \\
-    err "Usage: starmeet port <http_port> <https_port> [jvb_udp_port]"
-  [[ "\${new_http}" != "\${new_https}" ]] || err "HTTP and HTTPS ports cannot be identical."
+    { err "Usage: starmeet port <http_port> <https_port> [jvb_udp_port]"; return 1; }
+  [[ "\${new_http}" != "\${new_https}" ]] || { err "HTTP and HTTPS ports cannot be identical."; return 1; }
 
   update_env_key "HTTP_PORT" "\${new_http}"
   update_env_key "HTTPS_PORT" "\${new_https}"
@@ -690,51 +1175,47 @@ cmd_port() {
     ufw allow "\${new_jvb}/udp" >/dev/null || true
   fi
 
+  rebuild_branding_files
   info "Applying new port mappings (\${new_http}, \${new_https}, \${new_jvb}/udp)..."
   compose up -d --force-recreate web jvb
-  ok "Ports updated! New URL: \${new_url}"
+  ok "Ports updated! Meet URL: \${new_url} | Admin Panel: \${new_url}/admin/"
 }
 
 cmd_rebrand() {
-  load_env
-  local new_name new_logo new_color
-  read -rp "New Meet Name [\${STARMEET_APP_NAME}]: " new_name
-  new_name="\${new_name:-\${STARMEET_APP_NAME}}"
-  read -rp "New Logo URL or path [\${STARMEET_LOGO_SOURCE}]: " new_logo
-  new_logo="\${new_logo:-\${STARMEET_LOGO_SOURCE}}"
-  read -rp "New Primary Color Hex [\${STARMEET_PRIMARY_COLOR}]: " new_color
-  new_color="\${new_color:-\${STARMEET_PRIMARY_COLOR}}"
-
-  [[ "\${new_color}" =~ ^#[0-9a-fA-F]{6}$ ]] || err "Invalid Hex color (expected #RRGGBB)."
-
-  bash "\${INSTALL_DIR}/scripts/resize-logo.sh" "\${new_logo}" "\${INSTALL_DIR}/branding/assets" "\${new_color}" "\${new_name}"
-  update_env_key "STARMEET_APP_NAME" "\\"\${new_name}\\""
-  update_env_key "STARMEET_LOGO_SOURCE" "\\"\${new_logo}\\""
-  update_env_key "STARMEET_PRIMARY_COLOR" "\\"\${new_color}\\""
-
-  sed -i -E "s|(interfaceConfig\\.APP_NAME = ')[^']*'|\\1\${new_name}'|" "\${INSTALL_DIR}/branding/custom-interface_config.js"
-  sed -i -E "s|(interfaceConfig\\.NATIVE_APP_NAME = ')[^']*'|\\1\${new_name}'|" "\${INSTALL_DIR}/branding/custom-interface_config.js"
-  sed -i -E "s|(interfaceConfig\\.PROVIDER_NAME = ')[^']*'|\\1\${new_name}'|" "\${INSTALL_DIR}/branding/custom-interface_config.js"
-  sed -i -E "s|(--starmeet-primary: )#[0-9a-fA-F]{6};|\\1\${new_color};|" "\${INSTALL_DIR}/branding/custom.css"
-  if [[ -f "\${INSTALL_DIR}/branding/head.html" ]]; then
-    sed -i -E "s|<title>.*</title>|<title>\${new_name}</title>|" "\${INSTALL_DIR}/branding/head.html"
-  fi
-
-  compose restart web
-  ok "Rebranding applied for \${new_name} (\${new_color})."
+  cmd_edit_name
+  cmd_edit_logo
+  cmd_edit_color
 }
 
 cmd_user() {
   load_env
   local action="\${1:-}"
   shift || true
+  if [[ -z "\${action}" ]]; then
+    printf "\\n  1) List Admin/Moderator Users\\n  2) Add Admin/Moderator User\\n  3) Remove Admin/Moderator User\\n  0) Back\\n"
+    local uchoice
+    read_tty "Select [0-3]: " uchoice
+    case "\${uchoice}" in
+      1) action="list" ;;
+      2) action="add" ;;
+      3) action="del" ;;
+      *) return 0 ;;
+    esac
+  fi
+
   case "\${action}" in
     add)
       local username="\${1:-}"
       local password="\${2:-}"
-      [[ -n "\${username}" ]] || err "Usage: starmeet user add <username> [password]"
+      [[ -n "\${username}" ]] || read_tty "Moderator Username: " username
+      [[ -n "\${username}" ]] || { err "Username cannot be empty."; return 1; }
       if [[ -z "\${password}" ]]; then
-        read -rsp "Password for \${username}: " password
+        printf "Password for \${username}: "
+        if [[ -r /dev/tty ]]; then
+          read -rs password </dev/tty || true
+        else
+          read -rs password || true
+        fi
         printf "\\n"
       fi
       compose exec -T prosody prosodyctl --config /config/prosody.cfg.lua register "\${username}" meet.jitsi "\${password}"
@@ -742,7 +1223,8 @@ cmd_user() {
       ;;
     del|remove)
       local username="\${1:-}"
-      [[ -n "\${username}" ]] || err "Usage: starmeet user del <username>"
+      [[ -n "\${username}" ]] || read_tty "Username to remove: " username
+      [[ -n "\${username}" ]] || { err "Username cannot be empty."; return 1; }
       compose exec -T prosody prosodyctl --config /config/prosody.cfg.lua unregister "\${username}" meet.jitsi
       ok "Moderator user '\${username}' removed."
       ;;
@@ -762,7 +1244,11 @@ cmd_backup() {
 
 cmd_restore() {
   local archive="\${1:-}"
-  [[ -f "\${archive}" ]] || err "Backup archive not found: \${archive}"
+  if [[ -z "\${archive}" ]]; then
+    ls -1 "\${INSTALL_DIR}/backups/"*.tar.gz 2>/dev/null || warn "No backup archives found."
+    read_tty "Path to backup .tar.gz file: " archive
+  fi
+  [[ -f "\${archive}" ]] || { err "Backup archive not found: \${archive}"; return 1; }
   info "Restoring from \${archive}..."
   compose stop
   tar -xzf "\${archive}" -C "\${INSTALL_DIR}"
@@ -781,6 +1267,8 @@ cmd_doctor() {
   printf "  Compose Plugin:  %s\\n" "\$(docker compose version --short 2>/dev/null || echo 'MISSING')"
   printf "  ImageMagick:     %s\\n" "\$(command -v convert || command -v magick || echo 'MISSING (using Python fallback)')"
   printf "  Listening Ports: HTTP=\${HTTP_PORT}, HTTPS=\${HTTPS_PORT}, JVB=\${JVB_PORT}/udp\\n"
+  printf "  Meet URL:        \${PUBLIC_URL}\\n"
+  printf "  Admin Panel:     \${PUBLIC_URL%/}/admin/\\n"
   printf "  Disk Free:       %s\\n" "\$(df -h "\${INSTALL_DIR}" | awk 'NR==2{print \$4}')"
   printf "  Assets Present:  %s files in branding/assets\\n" "\$(find "\${INSTALL_DIR}/branding/assets" -type f 2>/dev/null | wc -l)"
   ok "Diagnostics complete."
@@ -801,15 +1289,74 @@ cmd_uninstall() {
   bash "\${INSTALL_DIR}/uninstall.sh"
 }
 
+cmd_menu() {
+  while true; do
+    print_links_banner
+    printf "\\n\${C_BOLD}  [ Service Controls ]\${C_RESET}\\n"
+    printf "   1) Start Service                2) Stop Service\\n"
+    printf "   3) Restart Service              4) Status & Container Table\\n"
+    printf "   5) View Live Logs\\n"
+    printf "\\n\${C_BOLD}  [ Separate Edits — ویرایش‌های مجزا ]\${C_RESET}\\n"
+    printf "   6) Edit Meet Name               7) Edit Logo (Auto-Resize)\\n"
+    printf "   8) Edit Primary Color           9) Edit Welcome Subtitle\\n"
+    printf "  10) Edit Theme & Language       11) Edit Ports (HTTP/HTTPS/UDP)\\n"
+    printf "  12) Edit Domain / Server IP     13) Edit Auth & Lobby Security\\n"
+    printf "\\n\${C_BOLD}  [ Admin Users & Maintenance ]\${C_RESET}\\n"
+    printf "  14) Admin / Moderator Users     15) SSL Certificate Setup\\n"
+    printf "  16) Create Backup               17) Restore Backup\\n"
+    printf "  18) System Doctor               19) Update StarMeet & Jitsi\\n"
+    printf "  20) Uninstall StarMeet           0) Exit\\n\\n"
+
+    local choice=""
+    read_tty "Choose an option [0-20]: " choice
+    printf "\\n"
+    case "\${choice}" in
+      1)  cmd_start || true ;;
+      2)  cmd_stop || true ;;
+      3)  cmd_restart || true ;;
+      4)  cmd_status || true ;;
+      5)  cmd_logs || true ;;
+      6)  cmd_edit_name || true ;;
+      7)  cmd_edit_logo || true ;;
+      8)  cmd_edit_color || true ;;
+      9)  cmd_edit_subtitle || true ;;
+      10) cmd_edit_theme || true ;;
+      11) cmd_port || true ;;
+      12) cmd_edit_domain || true ;;
+      13) cmd_edit_security || true ;;
+      14) cmd_user || true ;;
+      15) cmd_ssl || true ;;
+      16) cmd_backup || true ;;
+      17) cmd_restore || true ;;
+      18) cmd_doctor || true ;;
+      19) cmd_update || true ;;
+      20) cmd_uninstall || true; break ;;
+      0|q|Q|exit) info "Goodbye!"; break ;;
+      *) warn "Invalid selection '\${choice}'. Please pick a number from 0 to 20." ;;
+    esac
+
+    local pause=""
+    read_tty "\\nPress Enter to return to menu... " pause
+  done
+}
+
 main() {
-  local cmd="\${1:-help}"
+  if [[ $# -eq 0 ]]; then
+    cmd_menu
+    exit 0
+  fi
+
+  local cmd="\$1"
   shift || true
   case "\${cmd}" in
+    menu)      cmd_menu ;;
+    links)     cmd_links ;;
     start)     cmd_start "$@" ;;
     stop)      cmd_stop "$@" ;;
     restart)   cmd_restart "$@" ;;
     status)    cmd_status "$@" ;;
     logs)      cmd_logs "$@" ;;
+    edit)      cmd_edit "$@" ;;
     port)      cmd_port "$@" ;;
     rebrand)   cmd_rebrand "$@" ;;
     user)      cmd_user "$@" ;;
@@ -820,7 +1367,7 @@ main() {
     update)    cmd_update "$@" ;;
     uninstall) cmd_uninstall "$@" ;;
     help|-h|--help) cmd_help ;;
-    *) err "Unknown command '\${cmd}'. Run 'starmeet help' for usage." ;;
+    *) err "Unknown command '\${cmd}'. Run 'starmeet' for the menu or 'starmeet help'." ;;
   esac
 }
 
@@ -997,12 +1544,15 @@ services:
       - \${CONFIG}/web:/config:Z
       - \${CONFIG}/web/crontabs:/var/spool/cron/crontabs:Z
       - \${CONFIG}/transcripts:/usr/share/jitsi-meet/transcripts:Z
-      # Custom StarMeet Branding & Auto-Resized Logo Mounts
+      # Custom StarMeet Branding, Favicon, Admin Panel & Auto-Resized Logo Mounts
       - ./branding/custom-interface_config.js:/config/custom-interface_config.js:ro
       - ./branding/custom-config.js:/config/custom-config.js:ro
       - ./branding/custom.css:/usr/share/jitsi-meet/css/custom.css:ro
+      - ./branding/title.html:/usr/share/jitsi-meet/title.html:ro
       - ./branding/head.html:/usr/share/jitsi-meet/head.html:ro
+      - ./branding/admin.html:/usr/share/jitsi-meet/admin/index.html:ro
       - ./branding/assets/watermark.png:/usr/share/jitsi-meet/images/watermark.png:ro
+      - ./branding/assets/favicon.ico:/usr/share/jitsi-meet/favicon.ico:ro
       - ./branding/assets/favicon.ico:/usr/share/jitsi-meet/images/favicon.ico:ro
       - ./branding/assets/apple-touch-icon.png:/usr/share/jitsi-meet/images/apple-touch-icon.png:ro
       - ./branding/assets/logo-192.png:/usr/share/jitsi-meet/images/logo-192.png:ro
@@ -1276,6 +1826,7 @@ button[class*="primary"] {
 
 /* Normalized Watermark Placement */
 .watermark.leftwatermark {
+  background-image: url('../images/watermark.png') !important;
   background-size: contain !important;
   background-repeat: no-repeat !important;
   background-position: left center !important;
@@ -1555,7 +2106,8 @@ sudo bash install.sh
 </div>
 
 \`\`\`text
-${getPublicMeetUrl(config)}
+Meet URL:    ${getPublicMeetUrl(config)}
+Admin Panel: ${getPublicMeetUrl(config)}/admin/
 \`\`\`
 
 <div dir="rtl">
@@ -1565,24 +2117,42 @@ ${getPublicMeetUrl(config)}
 <a id="cli-commands"></a>
 ## دستورات مدیریت سرویس (\`starmeet\` CLI)
 
-پس از نصب، دستور سراسری \`starmeet\` روی سیستم شما ثبت می‌شود و از هر مسیر در ترمینال قابل اجراست:
+پس از نصب، کافی است در ترمینال فقط دستور \`starmeet\` را تایپ کنید تا **منوی کامل و شماره‌دار مدیریت** همراه با **لینک صفحه اصلی، لینک پنل ادمین، پورت‌ها و لیست ویرایش‌های مجزا** باز شود:
 
-### کنترل وضعیت سرویس (روشن و خاموش کردن)
+</div>
+
+\`\`\`bash
+starmeet
+\`\`\`
+
+<div dir="rtl">
+
+همچنین می‌توانید هر دستور را مستقیماً هم اجرا کنید:
+
+### کنترل وضعیت سرویس و لینک‌ها
 
 | دستور | توضیح |
 | :--- | :--- |
+| \`starmeet\` | باز کردن منوی کامل تعاملی همراه با نمایش لینک میت و پنل ادمین |
+| \`starmeet links\` | نمایش لینک صفحه اصلی، لینک پنل ادمین (\`/admin/\`)، پورت‌ها و مدیران |
 | \`starmeet start\` | روشن کردن تمام کانتینرهای Jitsi Meet |
 | \`starmeet stop\` | خاموش کردن امن سرویس بدون حذف تنظیمات و کاربران |
 | \`starmeet restart\` | راه‌اندازی مجدد سرویس‌ها |
-| \`starmeet status\` | نمایش وضعیت کانتینرها، آدرس ورود، پورت‌ها و رنگ فعال |
+| \`starmeet status\` | نمایش لینک‌ها، وضعیت کانتینرها و پورت‌های فعال |
 | \`starmeet logs [service]\` | مشاهده لاگ زنده (\`web\`، \`prosody\`، \`jicofo\` یا \`jvb\`) |
 
-### تغییر برندینگ، پورت‌ها و گواهی SSL
+### ویرایش‌های مجزا (بدون نیاز به نصب یا ورود مجدد بقیه موارد)
 
 | دستور | توضیح |
 | :--- | :--- |
-| \`starmeet rebrand\` | تغییر نام میت، لوگو (با ریسایز خودکار) و رنگ اصلی بدون نیاز به نصب مجدد |
-| \`starmeet port <http> <https> [udp]\` | تغییر پورت‌های اجرا، به‌روزرسانی \`.env\` و باز کردن خودکار پورت جدید در UFW |
+| \`starmeet edit name\` | تغییر **فقط اسم میت** (عنوان تب، صفحه اصلی و پنل ادمین) |
+| \`starmeet edit logo\` | تغییر **فقط لوگو** با تنظیم خودکار ۶ سایز و آیکون سایت (Favicon) |
+| \`starmeet edit color\` | تغییر **فقط رنگ اصلی** برند |
+| \`starmeet edit subtitle\` | تغییر **فقط متن زیرعنوان** صفحه ورود |
+| \`starmeet edit theme\` | تغییر تم (\`dark / light\`) و زبان پیش‌فرض (\`fa / en\`) |
+| \`starmeet edit domain\` | تغییر دامنه یا آی‌پی عمومی سرور |
+| \`starmeet edit security\` | فعال یا غیرفعال کردن احراز هویت میزبان و اتاق انتظار (Lobby) |
+| \`starmeet port <http> <https> [udp]\` | تغییر پورت‌های اجرا، به‌روزرسانی \`.env\` و باز کردن پورت در UFW |
 | \`starmeet ssl\` | صدور یا تمدید گواهی SSL (\`Let's Encrypt\` یا \`Self-Signed\`) |
 
 ### مدیریت کاربران میزبان (Moderator)
@@ -1765,16 +2335,106 @@ export function generateRepositoryFiles(config: StarMeetConfig): RepoFile[] {
       content: generateCustomCss(config),
     },
     {
-      path: 'branding/head.html',
+      path: 'branding/title.html',
       language: 'text',
-      description: 'تزریق خودکار custom.css، عنوان سایت، favicon و کارت OpenGraph در Jitsi Meet',
+      description: 'عنوان تب مرورگر، آیکون سایت (favicon.ico) و متاتگ‌های اشتراک‌گذاری Jitsi Meet',
       content: `<title>${sanitizeEnvValue(config.appName)}</title>
 <meta property="og:title" content="${sanitizeEnvValue(config.appName)}" />
 <meta property="og:description" content="${sanitizeEnvValue(config.welcomeSubtitle)}" />
 <meta property="og:image" content="images/og-preview.png" />
-<link rel="icon" type="image/x-icon" href="images/favicon.ico" />
+<link rel="icon" type="image/x-icon" href="favicon.ico" />
+<link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
+<link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
+`,
+    },
+    {
+      path: 'branding/head.html',
+      language: 'text',
+      description: 'تزریق خودکار custom.css، آیکون سایت و نام برند در صفحه اصلی Jitsi Meet',
+      content: `<title>${sanitizeEnvValue(config.appName)}</title>
+<link rel="icon" type="image/x-icon" href="favicon.ico" />
+<link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
 <link rel="stylesheet" href="css/custom.css" />
+<script>
+  (function () {
+    var brandName = '${sanitizeJsString(config.appName || 'StarMeet')}';
+    var brandSub = '${sanitizeJsString(config.welcomeSubtitle)}';
+    function applyBrand() {
+      if (document.title !== brandName) document.title = brandName;
+      var h1 = document.querySelector('.welcome .header-text-title, .welcome-page .header-text-title');
+      if (h1 && h1.textContent !== brandName) h1.textContent = brandName;
+      var sub = document.querySelector('.welcome .header-text-subtitle, .welcome-page .header-text-subtitle');
+      if (sub && brandSub && sub.textContent !== brandSub) sub.textContent = brandSub;
+    }
+    window.addEventListener('DOMContentLoaded', applyBrand);
+    new MutationObserver(applyBrand).observe(document.documentElement, { childList: true, subtree: true });
+  })();
+</script>
+`,
+    },
+    {
+      path: 'branding/admin.html',
+      language: 'text',
+      description: 'پنل تحت‌وب مدیریت و ساخت سریع اتاق در مسیر /admin/',
+      content: `<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${sanitizeEnvValue(config.appName)} — پنل مدیریت</title>
+  <link rel="icon" type="image/x-icon" href="../favicon.ico" />
+  <style>
+    :root { --primary: ${deriveBrandPalette(config.primaryColor).base}; }
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:#0B1120; color:#F8FAFC; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px; }
+    .card { width:100%; max-width:640px; background:#111827; border:1px solid #1F2937; border-radius:16px; padding:28px; }
+    .head { display:flex; align-items:center; gap:14px; margin-bottom:20px; }
+    .head img { width:48px; height:48px; border-radius:12px; object-fit:contain; background:rgba(255,255,255,0.06); padding:4px; }
+    h1 { margin:0; font-size:20px; }
+    p { margin:4px 0 0; color:#94A3B8; font-size:13px; }
+    .row { display:flex; gap:8px; margin:18px 0; }
+    input { flex:1; padding:10px 14px; border-radius:10px; border:1px solid #334155; background:#0F172A; color:#F8FAFC; font-size:14px; }
+    button, a.btn { padding:10px 16px; border-radius:10px; border:0; background:var(--primary); color:#fff; font-weight:600; font-size:13px; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; justify-content:center; }
+    .meta { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:16px; padding-top:16px; border-top:1px solid #1F2937; font-size:12px; color:#CBD5E1; }
+    code { font-family: monospace; background:#0F172A; padding:2px 6px; border-radius:6px; color:#93C5FD; direction:ltr; display:inline-block; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="head">
+      <img src="../images/logo-192.png" alt="${sanitizeEnvValue(config.appName)}" />
+      <div>
+        <h1>پنل مدیریت ${sanitizeEnvValue(config.appName)}</h1>
+        <p>${sanitizeEnvValue(config.welcomeSubtitle)}</p>
+      </div>
+    </div>
+    <div class="row">
+      <input id="room" type="text" placeholder="نام اتاق جدید (مثلاً team-sync)..." value="admin-room" />
+      <button onclick="openRoom()">ساخت و ورود به جلسه</button>
+    </div>
+    <div class="row">
+      <a class="btn" href="../">صفحه اصلی ${sanitizeEnvValue(config.appName)}</a>
+      <button style="background:#1E293B" onclick="copyInvite()">کپی لینک دعوت</button>
+    </div>
+    <div class="meta">
+      <div>آدرس اصلی: <code>${getPublicMeetUrl(config)}</code></div>
+      <div>پورت‌ها: <code>${config.httpPort} / ${config.httpsPort}</code></div>
+      <div>پورت مدیا: <code>${config.jvbPort}/udp</code></div>
+      <div>مدیریت سرور: <code>starmeet</code></div>
+    </div>
+  </main>
+  <script>
+    function getRoomUrl() {
+      var name = (document.getElementById('room').value || 'meeting').trim().replace(/\\s+/g, '-');
+      return window.location.origin + '/' + encodeURIComponent(name);
+    }
+    function openRoom() { window.location.href = getRoomUrl(); }
+    function copyInvite() {
+      navigator.clipboard.writeText(getRoomUrl()).then(function () { alert('لینک دعوت کپی شد: ' + getRoomUrl()); });
+    }
+  </script>
+</body>
+</html>
 `,
     },
     {

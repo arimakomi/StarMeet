@@ -105,6 +105,28 @@ export default function App() {
   const isInvalid = hasValidationErrors(errors);
   const repoFiles = useMemo(() => generateRepositoryFiles(config), [config]);
   const palette = useMemo(() => deriveBrandPalette(config.primaryColor), [config.primaryColor]);
+  const displayBrandName = config.appName.trim() || 'StarMeet';
+  const faviconUrl =
+    logoAssets.find((a) => a.spec.id === 'favicon')?.dataUrl ??
+    logoAssets.find((a) => a.spec.id === 'pwa-192')?.dataUrl ??
+    null;
+  const brandLogoUrl =
+    logoAssets.find((a) => a.spec.id === 'pwa-192')?.dataUrl ?? faviconUrl;
+
+  // Sync browser tab title and site favicon with current brand name & logo
+  useEffect(() => {
+    document.title = `${displayBrandName} — سازنده ریپازیتوری و نصب‌کننده سفارشی Jitsi Meet`;
+    if (!faviconUrl) return;
+    let iconLink = document.querySelector<HTMLLinkElement>('link#app-favicon, link[rel="icon"]');
+    if (!iconLink) {
+      iconLink = document.createElement('link');
+      iconLink.id = 'app-favicon';
+      iconLink.rel = 'icon';
+      document.head.appendChild(iconLink);
+    }
+    iconLink.type = 'image/png';
+    iconLink.href = faviconUrl;
+  }, [displayBrandName, faviconUrl]);
 
   // Persist configuration locally
   useEffect(() => {
@@ -229,6 +251,7 @@ export default function App() {
   const handleSelectNav = (id: ActiveSection) => {
     setActiveSection(id);
     setMobileMenuOpen(false);
+    window.scrollTo({ top: 0 });
   };
 
   return (
@@ -237,15 +260,28 @@ export default function App() {
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white border-l border-slate-200 sticky top-0 h-screen">
         <div className="h-14 px-5 flex items-center border-b border-slate-200">
           <div className="flex items-center gap-2.5 min-w-0">
+            {brandLogoUrl ? (
+              <img
+                src={brandLogoUrl}
+                alt={`لوگوی ${displayBrandName}`}
+                referrerPolicy="no-referrer"
+                data-testid="sidebar-brand-logo"
+                className="w-7 h-7 rounded-md object-contain shrink-0"
+              />
+            ) : (
+              <span
+                className="w-7 h-7 rounded-md flex items-center justify-center text-xs font-bold shrink-0"
+                style={{ backgroundColor: palette.base, color: palette.textOnPrimary }}
+                aria-hidden="true"
+              >
+                {displayBrandName.slice(0, 1).toUpperCase()}
+              </span>
+            )}
             <span
-              className="w-6 h-6 rounded-md flex items-center justify-center text-xs font-bold shrink-0"
-              style={{ backgroundColor: palette.base, color: palette.textOnPrimary }}
-              aria-hidden="true"
+              data-testid="sidebar-brand-name"
+              className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap truncate"
             >
-              S
-            </span>
-            <span className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap truncate">
-              StarMeet
+              {displayBrandName}
             </span>
           </div>
         </div>
@@ -298,7 +334,27 @@ export default function App() {
           />
           <aside className="relative z-10 w-64 max-w-[80vw] bg-white h-full flex flex-col border-l border-slate-200">
             <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200">
-              <span className="text-base font-bold text-slate-900">StarMeet</span>
+              <div className="flex items-center gap-2 min-w-0">
+                {brandLogoUrl ? (
+                  <img
+                    src={brandLogoUrl}
+                    alt={`لوگوی ${displayBrandName}`}
+                    referrerPolicy="no-referrer"
+                    className="w-6 h-6 rounded-md object-contain shrink-0"
+                  />
+                ) : (
+                  <span
+                    className="w-6 h-6 rounded-md flex items-center justify-center text-xs font-bold shrink-0"
+                    style={{ backgroundColor: palette.base, color: palette.textOnPrimary }}
+                    aria-hidden="true"
+                  >
+                    {displayBrandName.slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+                <span className="text-base font-bold text-slate-900 truncate">
+                  {displayBrandName}
+                </span>
+              </div>
               <button
                 type="button"
                 aria-label="بستن منو"
@@ -409,6 +465,11 @@ export default function App() {
               files={repoFiles}
               config={config}
               selectedPath={selectedRepoPath}
+              logoPreviewUrl={
+                logoAssets.find((a) => a.spec.id === 'pwa-192')?.dataUrl ??
+                logoAssets.find((a) => a.spec.id === 'favicon')?.dataUrl ??
+                null
+              }
               onSelectPath={setSelectedRepoPath}
               onDownloadZip={handleDownloadZip}
             />

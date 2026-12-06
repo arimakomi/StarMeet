@@ -1,7 +1,20 @@
 <title>StarMeet</title>
-<meta property="og:title" content="StarMeet" />
-<meta property="og:description" content="پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا" />
-<meta property="og:image" content="images/og-preview.png" />
-<link rel="icon" type="image/x-icon" href="images/favicon.ico" />
+<link rel="icon" type="image/x-icon" href="favicon.ico" />
+<link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
 <link rel="stylesheet" href="css/custom.css" />
+<script>
+  (function () {
+    var brandName = 'StarMeet';
+    var brandSub = 'پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا';
+    function applyBrand() {
+      if (document.title !== brandName) document.title = brandName;
+      var h1 = document.querySelector('.welcome .header-text-title, .welcome-page .header-text-title');
+      if (h1 && h1.textContent !== brandName) h1.textContent = brandName;
+      var sub = document.querySelector('.welcome .header-text-subtitle, .welcome-page .header-text-subtitle');
+      if (sub && brandSub && sub.textContent !== brandSub) sub.textContent = brandSub;
+    }
+    window.addEventListener('DOMContentLoaded', applyBrand);
+    new MutationObserver(applyBrand).observe(document.documentElement, { childList: true, subtree: true });
+  })();
+</script>
