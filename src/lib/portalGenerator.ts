@@ -30,7 +30,7 @@ WORKDIR /app
 COPY server.js /app/server.js
 COPY public /app/public
 
-RUN printf '{"type":"module"}\n' > /app/package.json && mkdir -p /data && chown -R node:node /app /data
+RUN echo '{"type":"module"}' > /app/package.json && mkdir -p /data && chown -R node:node /app /data
 
 USER node
 

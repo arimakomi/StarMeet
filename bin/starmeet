@@ -649,18 +649,24 @@ cmd_db() {
 }
 
 cmd_update() {
-  local raw_updater="https://raw.githubusercontent.com/${REPO_SLUG}/${REPO_BRANCH}/update.sh"
+  local cache_bust
+  cache_bust="$(date +%s)"
+  local raw_updater="https://raw.githubusercontent.com/${REPO_SLUG}/${REPO_BRANCH}/update.sh?t=${cache_bust}"
   local tmp_updater
   tmp_updater="$(mktemp /tmp/starmeet-update.XXXXXX.sh)"
   info "Fetching latest StarMeet updater from GitHub (${REPO_SLUG}@${REPO_BRANCH})..."
   if command -v curl >/dev/null 2>&1 && curl -fsSL --connect-timeout 15 --max-time 60 "${raw_updater}" -o "${tmp_updater}" && head -n 1 "${tmp_updater}" | grep -q '^#!'; then
     chmod +x "${tmp_updater}"
-    STARMEET_DIR="${INSTALL_DIR}" STARMEET_BRANCH="${REPO_BRANCH}" bash "${tmp_updater}" "$@"
+    if [[ -d "${INSTALL_DIR}" ]]; then
+      cp "${tmp_updater}" "${INSTALL_DIR}/update.sh"
+      chmod 0755 "${INSTALL_DIR}/update.sh"
+    fi
+    STARMEET_DIR="${INSTALL_DIR}" STARMEET_BRANCH="${REPO_BRANCH}" bash "${tmp_updater}" --no-self-update "$@"
     rm -f "${tmp_updater}"
   elif [[ -f "${INSTALL_DIR}/update.sh" ]]; then
     rm -f "${tmp_updater}"
     warn "Could not reach raw.githubusercontent.com; running local ${INSTALL_DIR}/update.sh..."
-    STARMEET_DIR="${INSTALL_DIR}" STARMEET_BRANCH="${REPO_BRANCH}" bash "${INSTALL_DIR}/update.sh" "$@"
+    STARMEET_DIR="${INSTALL_DIR}" STARMEET_BRANCH="${REPO_BRANCH}" bash "${INSTALL_DIR}/update.sh" --no-self-update "$@"
   else
     rm -f "${tmp_updater}"
     err "Failed to fetch update.sh from GitHub and local updater not found."

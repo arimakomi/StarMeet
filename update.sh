@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# StarMeet Standalone Updater (GitHub Release + Jitsi Docker Images)
+# StarMeet Self-Updating Standalone Updater (GitHub Release + SQLite + Docker)
 # Repository: https://github.com/arimakomi/starmeet
 # Works on both new and older installations (with or without .git).
+# Automatically updates itself first, syncs all newly added files/folders,
+# migrates .env & local SQLite DB, and rebuilds containers without data loss.
 # Usage:
 #   curl -fsSL https://raw.githubusercontent.com/arimakomi/starmeet/main/update.sh | sudo bash
+#   curl -fsSL https://raw.githubusercontent.com/arimakomi/starmeet/main/upgrade.sh | sudo bash
 #   sudo bash update.sh [--skip-docker] [--branch main] [--dir /opt/starmeet]
 # ==============================================================================
 set -euo pipefail
@@ -15,6 +18,8 @@ BRANCH="${STARMEET_BRANCH:-main}"
 REPO_GIT_URL="https://github.com/${REPO_SLUG}.git"
 REPO_TAR_URL="https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz"
 SKIP_DOCKER="0"
+NO_SELF_UPDATE="0"
+ORIG_ARGS=("$@")
 
 C_RESET='\033[0m'
 C_BOLD='\033[1m'
@@ -31,9 +36,10 @@ err()  { printf "${C_RED}[ERR]${C_RESET} %s\n" "$1" >&2; exit 1; }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --skip-docker) SKIP_DOCKER="1"; shift ;;
-    --branch)      BRANCH="${2:-main}"; REPO_TAR_URL="https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz"; shift 2 ;;
-    --dir)         INSTALL_DIR="${2:-/opt/starmeet}"; shift 2 ;;
+    --skip-docker)    SKIP_DOCKER="1"; shift ;;
+    --no-self-update) NO_SELF_UPDATE="1"; shift ;;
+    --branch)         BRANCH="${2:-main}"; REPO_TAR_URL="https://github.com/${REPO_SLUG}/archive/refs/heads/${BRANCH}.tar.gz"; shift 2 ;;
+    --dir)            INSTALL_DIR="${2:-/opt/starmeet}"; shift 2 ;;
     -h|--help)
       printf "Usage: sudo bash update.sh [--skip-docker] [--branch main] [--dir /opt/starmeet]\n"
       exit 0
@@ -50,6 +56,21 @@ if [[ ! -d "${INSTALL_DIR}" ]]; then
   err "StarMeet installation not found at ${INSTALL_DIR}. Run install.sh first."
 fi
 
+# 0. Self-update local updater first so even an older local update.sh always runs the latest upgrade logic
+if [[ "${NO_SELF_UPDATE}" != "1" ]] && command -v curl >/dev/null 2>&1; then
+  SELF_TMP="$(mktemp /tmp/starmeet-self-update.XXXXXX.sh)"
+  SELF_URL="https://raw.githubusercontent.com/${REPO_SLUG}/${BRANCH}/update.sh?t=$(date +%s)"
+  if curl -fsSL --connect-timeout 10 --max-time 30 "${SELF_URL}" -o "${SELF_TMP}" 2>/dev/null && head -n 1 "${SELF_TMP}" | grep -q '^#!'; then
+    chmod 0755 "${SELF_TMP}"
+    cp "${SELF_TMP}" "${INSTALL_DIR}/update.sh"
+    chmod 0755 "${INSTALL_DIR}/update.sh"
+    ok "Updater refreshed to latest GitHub release (${REPO_SLUG}@${BRANCH})."
+    exec env STARMEET_DIR="${INSTALL_DIR}" STARMEET_BRANCH="${BRANCH}" bash "${INSTALL_DIR}/update.sh" --no-self-update "${ORIG_ARGS[@]}"
+  else
+    rm -f "${SELF_TMP}"
+  fi
+fi
+
 TMP_DIR="$(mktemp -d /tmp/starmeet-upgrade.XXXXXX)"
 trap 'rm -rf "${TMP_DIR}"' EXIT
 
@@ -57,7 +78,7 @@ printf "\n${C_CYAN}${C_BOLD}====================================================
 printf "${C_BOLD}  StarMeet Updater — github.com/${REPO_SLUG} (${BRANCH})${C_RESET}\n"
 printf "${C_CYAN}================================================================${C_RESET}\n"
 
-# 1. Pre-update safety snapshot of user configuration & custom logo assets
+# 1. Pre-update safety snapshot of user configuration, custom logo assets & local SQLite DB
 if [[ -f "${INSTALL_DIR}/.env" ]]; then
   cp "${INSTALL_DIR}/.env" "${TMP_DIR}/env.backup"
   info "Preserved existing .env configuration."
@@ -65,6 +86,11 @@ fi
 if [[ -d "${INSTALL_DIR}/branding/assets" ]]; then
   mkdir -p "${TMP_DIR}/assets_backup"
   cp -a "${INSTALL_DIR}/branding/assets/." "${TMP_DIR}/assets_backup/" 2>/dev/null || true
+fi
+if [[ -f "${INSTALL_DIR}/data/starmeet.db" ]]; then
+  mkdir -p "${TMP_DIR}/db_backup"
+  cp -a "${INSTALL_DIR}/data/starmeet.db"* "${TMP_DIR}/db_backup/" 2>/dev/null || true
+  info "Preserved existing local SQLite database."
 fi
 if [[ -x "${INSTALL_DIR}/scripts/backup.sh" ]]; then
   info "Creating pre-update backup archive..."
@@ -87,14 +113,16 @@ else
   ok "Fetched latest GitHub release via tarball."
 fi
 
-# 3. Safely update core repository scripts & compose files (never touch .env, config/, backups/, or custom assets)
-info "Updating StarMeet CLI, scripts, and Docker Compose template..."
-mkdir -p "${INSTALL_DIR}/bin" "${INSTALL_DIR}/scripts" "${INSTALL_DIR}/branding/assets" "${INSTALL_DIR}/nginx" "${INSTALL_DIR}/assets"
+# 3. Dynamically sync ALL repo scripts, portal files, compose templates & newly added assets
+#    Strictly preserves user .env, data/starmeet.db, backups/, config/, and branding/assets/
+info "Syncing all StarMeet CLI, scripts, portal files, and new release additions..."
+mkdir -p "${INSTALL_DIR}/bin" "${INSTALL_DIR}/scripts" "${INSTALL_DIR}/branding/assets" "${INSTALL_DIR}/nginx" "${INSTALL_DIR}/assets" "${INSTALL_DIR}/portal/public" "${INSTALL_DIR}/data"
 
 copy_if_exists() {
   local rel="$1"
   local mode="${2:-}"
   if [[ -f "${SRC_DIR}/${rel}" ]]; then
+    mkdir -p "$(dirname "${INSTALL_DIR}/${rel}")"
     cp "${SRC_DIR}/${rel}" "${INSTALL_DIR}/${rel}"
     if [[ -n "${mode}" ]]; then
       chmod "${mode}" "${INSTALL_DIR}/${rel}"
@@ -102,37 +130,50 @@ copy_if_exists() {
   fi
 }
 
-copy_if_exists "bin/starmeet" 0755
+sync_dir_files() {
+  local rel_dir="$1"
+  local exec_mode="${2:-}"
+  if [[ -d "${SRC_DIR}/${rel_dir}" ]]; then
+    mkdir -p "${INSTALL_DIR}/${rel_dir}"
+    cp -a "${SRC_DIR}/${rel_dir}/." "${INSTALL_DIR}/${rel_dir}/"
+    if [[ -n "${exec_mode}" ]]; then
+      find "${INSTALL_DIR}/${rel_dir}" -type f -exec chmod "${exec_mode}" {} +
+    fi
+  fi
+}
+
+# Sync full managed directories automatically (adds any new files in future releases)
+sync_dir_files "bin" 0755
+sync_dir_files "scripts" 0755
+sync_dir_files "portal"
+sync_dir_files "nginx"
+sync_dir_files "assets"
+
+# Sync root-level updaters, installer, compose & docs
 copy_if_exists "update.sh" 0755
+copy_if_exists "upgrade.sh" 0755
 copy_if_exists "install.sh" 0755
 copy_if_exists "uninstall.sh" 0755
-copy_if_exists "scripts/resize-logo.sh" 0755
-copy_if_exists "scripts/backup.sh" 0755
-copy_if_exists "scripts/ssl-setup.sh" 0755
-copy_if_exists "scripts/init-db.sh" 0755
 copy_if_exists "docker-compose.yml"
-copy_if_exists "nginx/starmeet-proxy.conf"
-copy_if_exists "assets/default-logo.svg"
 copy_if_exists "README.md"
 copy_if_exists "LICENSE"
 copy_if_exists ".env.example"
 copy_if_exists "starmeet.env.example"
 
-# Sync Neo-Brutalism Local Portal & SQLite server files (preserving ./data/starmeet.db)
-mkdir -p "${INSTALL_DIR}/portal/public" "${INSTALL_DIR}/data"
-copy_if_exists "portal/Dockerfile"
-copy_if_exists "portal/server.js"
-copy_if_exists "portal/public/index.html"
-
+# Register global CLI & quick-updater symlinks
 ln -sf "${INSTALL_DIR}/bin/starmeet" /usr/local/bin/starmeet
-chmod +x "${INSTALL_DIR}/bin/starmeet" /usr/local/bin/starmeet
+ln -sf "${INSTALL_DIR}/update.sh" /usr/local/bin/starmeet-update
+chmod +x "${INSTALL_DIR}/bin/starmeet" /usr/local/bin/starmeet "${INSTALL_DIR}/update.sh" /usr/local/bin/starmeet-update
 
-# Restore preserved .env and custom logo assets explicitly
+# Restore preserved .env, local SQLite DB, and custom logo assets explicitly
 if [[ -f "${TMP_DIR}/env.backup" ]]; then
   cp "${TMP_DIR}/env.backup" "${INSTALL_DIR}/.env"
 fi
 if [[ -d "${TMP_DIR}/assets_backup" ]]; then
   cp -a "${TMP_DIR}/assets_backup/." "${INSTALL_DIR}/branding/assets/" 2>/dev/null || true
+fi
+if [[ -d "${TMP_DIR}/db_backup" ]]; then
+  cp -a "${TMP_DIR}/db_backup/." "${INSTALL_DIR}/data/" 2>/dev/null || true
 fi
 
 # Keep local .git remote tracking fresh if installed via git clone
@@ -163,10 +204,33 @@ if [[ -f "${ENV_FILE}" ]]; then
   ensure_env_key "PORTAL_PORT" "3080"
   ensure_env_key "STARMEET_DB_PATH" "/data/starmeet.db"
 
+  # Auto-import any future non-secret keys added to starmeet.env.example / .env.example
+  ENV_TEMPLATE=""
+  if [[ -f "${INSTALL_DIR}/starmeet.env.example" ]]; then
+    ENV_TEMPLATE="${INSTALL_DIR}/starmeet.env.example"
+  elif [[ -f "${INSTALL_DIR}/.env.example" ]]; then
+    ENV_TEMPLATE="${INSTALL_DIR}/.env.example"
+  fi
+  if [[ -n "${ENV_TEMPLATE}" ]]; then
+    while IFS='=' read -r k v; do
+      [[ -z "${k}" || "${k}" =~ ^# ]] && continue
+      [[ "${v}" == *"CHANGE_ME"* ]] && continue
+      if [[ "${k}" =~ ^[A-Z0-9_]+$ ]] && ! grep -q "^${k}=" "${ENV_FILE}"; then
+        printf '%s=%s\n' "${k}" "${v}" >> "${ENV_FILE}"
+        info "Auto-migrated new release key ${k}."
+      fi
+    done < "${ENV_TEMPLATE}"
+  fi
+
   # shellcheck disable=SC1090
   source "${ENV_FILE}"
 
-  # 4b. Initialize / preserve local SQLite database storage
+  # 4b. Open Portal Port in UFW if firewall is active (for upgrades from older versions)
+  if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then
+    ufw allow "${PORTAL_PORT:-3080}/tcp" >/dev/null 2>&1 || true
+  fi
+
+  # 4c. Initialize / preserve local SQLite database storage
   if [[ -x "${INSTALL_DIR}/scripts/init-db.sh" ]]; then
     info "Initializing / verifying local SQLite database at ${INSTALL_DIR}/data/starmeet.db..."
     STARMEET_DIR="${INSTALL_DIR}" bash "${INSTALL_DIR}/scripts/init-db.sh" init
@@ -211,5 +275,6 @@ if [[ -n "${PUBLIC_URL:-}" ]]; then
   printf "  Admin Panel:   ${C_BOLD}%s${C_RESET}\n" "${PUBLIC_URL%/}/admin/"
   printf "  Local DB:      ${INSTALL_DIR}/data/starmeet.db (SQLite)\n"
 fi
+printf "  Quick Update:  run ${C_BOLD}starmeet update${C_RESET} or ${C_BOLD}starmeet-update${C_RESET}\n"
 printf "  Control Menu:  run ${C_BOLD}starmeet${C_RESET} in terminal\n"
 printf "${C_GREEN}================================================================${C_RESET}\n\n"

@@ -54,7 +54,7 @@ export function PortalLandingView({
   const fullRoomLink = `${meetUrl.replace(/\/+$/, '')}/${slug}`;
   const repoFull = `${config.repoOwner}/${config.repoName}`;
   const installCmd = `curl -fsSL https://raw.githubusercontent.com/${repoFull}/main/install.sh | sudo bash`;
-  const updateCmd = `curl -fsSL https://raw.githubusercontent.com/${repoFull}/main/update.sh | sudo bash`;
+  const updateCmd = `curl -fsSL https://raw.githubusercontent.com/${repoFull}/main/upgrade.sh | sudo bash`;
 
   const handleCopy = async (kind: 'install' | 'update' | 'link', text: string) => {
     try {

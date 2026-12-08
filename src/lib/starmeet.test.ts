@@ -353,9 +353,12 @@ test('portalGenerator and repoGenerator bundle self-hosted SQLite portal into in
   const compose = byPath.get('docker-compose.yml');
   const installSh = byPath.get('install.sh');
   const updateSh = byPath.get('update.sh');
+  const upgradeSh = byPath.get('upgrade.sh');
   const cliBin = byPath.get('bin/starmeet');
 
   assert.ok(dockerfile?.content.includes('node:22-alpine'));
+  assert.ok(dockerfile?.content.includes(`RUN echo '{"type":"module"}' > /app/package.json`));
+  assert.equal(dockerfile?.content.includes("RUN printf '{\"type\":\"module\"}\n"), false);
   assert.ok(serverJs?.content.includes("from 'node:sqlite'"));
   assert.ok(serverJs?.content.includes('scryptSync'));
   assert.ok(serverJs?.content.includes('BEGIN IMMEDIATE'));
@@ -366,6 +369,10 @@ test('portalGenerator and repoGenerator bundle self-hosted SQLite portal into in
   assert.ok(installSh?.content.includes('scripts/init-db.sh'));
   assert.ok(updateSh?.content.includes('scripts/init-db.sh'));
   assert.ok(updateSh?.content.includes('PORTAL_PORT'));
+  assert.ok(updateSh?.content.includes('--no-self-update'));
+  assert.ok(updateSh?.content.includes('sync_dir_files'));
+  assert.ok(upgradeSh?.executable);
+  assert.ok(upgradeSh?.content.includes('update.sh?t='));
   assert.ok(cliBin?.content.includes('cmd_db'));
 
   const cli = createInitialCliState(DEFAULT_CONFIG);
