@@ -440,6 +440,7 @@ config.enableClosePage = false;
 config.prejoinConfig = { enabled: true, hideDisplayName: false };
 config.lobby = { autoKnock: ${lobby_bool}, enableChat: ${lobby_bool} };
 config.hideConferenceTimer = false;
+config.conferenceInfo = { alwaysVisible: ['recording'], autoHide: ['subject', 'conference-timer'] };
 config.analytics = { disabled: true };
 EOF
 
@@ -465,13 +466,12 @@ html, body, button, input, textarea, select, option {
 }
 
 /* ============================================================================
- * 1. Welcome, Pre-Join & Lobby Neo-Brutalism Surfaces + Legible Ink Contrast
+ * 1. Welcome, Pre-Join & Lobby Neo-Brutalism Surfaces (Single-Layer, Legible Ink)
  * ============================================================================ */
 body.welcome-page,
 .welcome,
 .welcome .header,
 .premeeting-screen,
-[class*="prejoin"],
 [class*="lobbyScreen"],
 [class*="lobby-screen"] {
   background-color: var(--starmeet-canvas) !important;
@@ -495,12 +495,6 @@ body.welcome-page,
 .welcome p,
 .welcome span,
 .welcome label,
-[class*="prejoin"] h1,
-[class*="prejoin"] h2,
-[class*="prejoin"] h3,
-[class*="prejoin"] p,
-[class*="prejoin"] span,
-[class*="prejoin"] label,
 [class*="lobby"] h1,
 [class*="lobby"] h2,
 [class*="lobby"] p,
@@ -517,8 +511,6 @@ body.welcome-page,
 .welcome .header #enter_room,
 .premeeting-screen .content,
 .welcome .welcome-card,
-.welcome .welcome-card-column,
-[class*="prejoin"] [class*="content"],
 [class*="lobby"] [class*="content"] {
   background-color: var(--starmeet-card) !important;
   color: var(--starmeet-ink) !important;
@@ -527,13 +519,14 @@ body.welcome-page,
   border-radius: 14px !important;
 }
 
-.welcome .header .enter-room-input-container input,
+.welcome input[type="text"],
 .premeeting-screen input[type="text"],
-.premeeting-screen input,
+.premeeting-screen input[type="password"],
+.premeeting-screen input:not([type]),
 .premeeting-screen select,
 .premeeting-screen textarea,
-[class*="prejoin"] input,
-[class*="lobby"] input {
+[class*="lobby"] input[type="text"],
+[class*="lobby"] input:not([type]) {
   background-color: var(--starmeet-card) !important;
   color: var(--starmeet-ink) !important;
   border: 2px solid var(--starmeet-ink) !important;
@@ -553,7 +546,7 @@ body.welcome-page,
 }
 
 /* ============================================================================
- * 2. Primary, Secondary & Neutral Neo-Brutalism Buttons
+ * 2. Semantic Action Buttons (Primary & Secondary only — never breaks icon btns)
  * ============================================================================ */
 .welcome .welcome-page-button,
 .primary-button,
@@ -592,10 +585,7 @@ button[class*="primary"]:hover {
 }
 
 button[class*="secondary"],
-button[class*="tertiary"],
-[role="dialog"] button:not([class*="primary"]):not([class*="destructive"]):not([class*="danger"]),
-.participants_pane button:not([class*="primary"]):not([class*="destructive"]):not([class*="danger"]),
-#sideToolbarContainer button:not([class*="primary"]):not([class*="destructive"]):not([class*="danger"]) {
+[class*="secondaryButton"] {
   background-color: var(--starmeet-card) !important;
   color: var(--starmeet-ink) !important;
   border: 2px solid var(--starmeet-ink) !important;
@@ -605,16 +595,13 @@ button[class*="tertiary"],
 }
 
 button[class*="secondary"]:hover,
-button[class*="tertiary"]:hover,
-[role="dialog"] button:not([class*="primary"]):not([class*="destructive"]):not([class*="danger"]):hover,
-.participants_pane button:not([class*="primary"]):not([class*="destructive"]):not([class*="danger"]):hover,
-#sideToolbarContainer button:not([class*="primary"]):not([class*="destructive"]):not([class*="danger"]):hover {
+[class*="secondaryButton"]:hover {
   background-color: var(--starmeet-yellow) !important;
   color: var(--starmeet-ink) !important;
 }
 
 /* ============================================================================
- * 3. In-Meeting Floating Neo-Brutalism Toolbar
+ * 3. In-Meeting Floating Neo-Brutalism Toolbar (Strict Single-Layer Buttons!)
  * ============================================================================ */
 .toolbox-content-items {
   background-color: var(--starmeet-canvas) !important;
@@ -624,11 +611,24 @@ button[class*="tertiary"]:hover,
   padding: 6px 10px !important;
 }
 
+/* CRITICAL: Jitsi wraps Raise-Hand, More-Actions & Hangup in
+ * .toolbox-button-wth-dialog.context-menu — keep wrapper completely invisible! */
+.toolbox-button-wth-dialog,
+.toolbox-button-wth-dialog.context-menu,
+.toolbox-content-items .context-menu,
+.toolbox-content-items > div,
+.toolbox-button {
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
 .toolbox-button .toolbox-icon {
   background-color: var(--starmeet-card) !important;
   border: 2px solid var(--starmeet-ink) !important;
   border-radius: 10px !important;
   color: var(--starmeet-ink) !important;
+  box-shadow: none !important;
   transition: transform 120ms ease, background-color 120ms ease, box-shadow 120ms ease !important;
 }
 
@@ -657,6 +657,7 @@ button[class*="tertiary"]:hover,
   border: 2px solid var(--starmeet-ink) !important;
   border-radius: 6px !important;
   color: var(--starmeet-ink) !important;
+  box-shadow: none !important;
 }
 
 .settings-button-small-icon:hover,
@@ -670,27 +671,16 @@ button[class*="tertiary"]:hover,
 }
 
 /* ============================================================================
- * 4. Overflow Menus, Context Menus, Popover Menus & Reactions Popup
- *    (Targets modern Jitsi TSS-React ContextMenu + ARIA menus completely)
+ * 4. Popup Menus: More Actions, Device Selectors, Hangup Menu & Reactions
+ *    (Strict Single-Layer — NEVER matches .toolbox-button-wth-dialog!)
  * ============================================================================ */
 [role="menu"],
 [role="listbox"],
-.context-menu,
 [id*="overflow-context-menu"],
 [id*="context-menu"],
-[class*="contextMenu"]:not([class*="Item"]):not([class*="Icon"]):not([class*="Group"]),
-[class*="context-menu"]:not([class*="item"]),
-[class*="overflowMenu"]:not([class*="Item"]),
-[class*="overflow-menu"]:not([class*="item"]),
+[class*="contextMenu"]:not(.toolbox-button-wth-dialog):not([class*="Item"]):not([class*="Icon"]):not([class*="Group"]):not([class*="Hidden"]),
 .reactions-menu-container,
-[class*="reactionsMenu"],
-[class*="reactions-menu"],
-[class*="popoverContent"],
-.popover-content,
-[class*="drawer"],
-[class*="Drawer"],
-[class*="dropdownMenu"],
-[class*="selectMenu"],
+[class*="reactionsMenu"]:not(.toolbox-button-wth-dialog):not([class*="Button"]):not([class*="button"]),
 .atlaskit-portal [role="menu"],
 .atlaskit-portal [role="listbox"] {
   background-color: var(--starmeet-canvas) !important;
@@ -698,21 +688,28 @@ button[class*="tertiary"]:hover,
   border: 3px solid var(--starmeet-ink) !important;
   border-radius: 14px !important;
   box-shadow: 6px 6px 0 0 var(--starmeet-ink) !important;
+  padding: 6px !important;
+}
+
+/* Prevent double-bordering when a [role="menu"] sits inside a ContextMenu container */
+[role="menu"] [role="menu"],
+[role="menu"] [class*="contextMenu"],
+[class*="contextMenu"] [role="menu"],
+[class*="contextMenu"] [class*="contextMenu"]:not([class*="Item"]),
+[class*="reactionsMenu"]:empty,
+.reactions-menu-container:empty {
+  border: none !important;
+  box-shadow: none !important;
+  background-color: transparent !important;
+  padding: 0 !important;
 }
 
 [role="menu"] *,
 [role="listbox"] *,
-.context-menu *,
 [id*="overflow-context-menu"] *,
 [id*="context-menu"] *,
-[class*="contextMenu"] *,
-[class*="context-menu"] *,
-[class*="overflowMenu"] *,
-[class*="overflow-menu"] *,
-.reactions-menu-container *,
-[class*="reactionsMenu"] *,
-[class*="drawer"] *,
-[class*="Drawer"] * {
+[class*="contextMenu"]:not(.toolbox-button-wth-dialog) *,
+.reactions-menu-container * {
   color: var(--starmeet-ink) !important;
 }
 
@@ -720,39 +717,41 @@ button[class*="tertiary"]:hover,
 [role="menu"] svg path,
 [role="listbox"] svg,
 [role="listbox"] svg path,
-.context-menu svg,
-.context-menu svg path,
 [id*="overflow-context-menu"] svg,
 [id*="overflow-context-menu"] svg path,
-[class*="contextMenu"] svg,
-[class*="contextMenu"] svg path,
-[class*="overflowMenu"] svg,
-[class*="overflowMenu"] svg path,
-[class*="drawer"] svg,
-[class*="drawer"] svg path {
+[class*="contextMenu"]:not(.toolbox-button-wth-dialog) svg,
+[class*="contextMenu"]:not(.toolbox-button-wth-dialog) svg path {
   fill: var(--starmeet-ink) !important;
   color: var(--starmeet-ink) !important;
 }
 
 [class*="contextMenuItemGroup"],
-[class*="itemGroup"],
-[role="menu"] hr,
-[class*="contextMenu"] hr {
-  border-color: var(--starmeet-ink) !important;
+[class*="itemGroup"] {
   background-color: transparent !important;
+  border-color: rgba(17, 17, 17, 0.2) !important;
+  border-bottom-width: 2px !important;
+  padding: 4px 0 !important;
+  margin: 2px 0 !important;
+}
+
+[class*="contextMenuItemGroup"]:last-child,
+[class*="itemGroup"]:last-child {
+  border-bottom: none !important;
 }
 
 [role="menuitem"],
 [role="option"],
 [class*="contextMenuItem"],
-[class*="context-menu-item"],
-[class*="overflowMenuItem"],
-[class*="overflow-menu-item"] {
+[class*="context-menu-item"] {
   background-color: transparent !important;
   color: var(--starmeet-ink) !important;
   font-weight: 700 !important;
-  border-radius: 8px !important;
-  transition: background-color 120ms ease !important;
+  border-radius: 9px !important;
+  padding: 8px 12px !important;
+  margin: 2px 0 !important;
+  border: 2px solid transparent !important;
+  box-shadow: none !important;
+  transition: background-color 120ms ease, border-color 120ms ease !important;
 }
 
 [role="menuitem"]:hover,
@@ -760,60 +759,63 @@ button[class*="tertiary"]:hover,
 [role="option"]:hover,
 [role="option"][aria-selected="true"],
 [class*="contextMenuItem"]:hover,
-[class*="context-menu-item"]:hover,
-[class*="overflowMenuItem"]:hover,
-[class*="overflow-menu-item"]:hover {
+[class*="context-menu-item"]:hover {
   background-color: var(--starmeet-yellow) !important;
   color: var(--starmeet-ink) !important;
-  box-shadow: inset 0 0 0 2px var(--starmeet-ink) !important;
+  border-color: var(--starmeet-ink) !important;
 }
 
 /* ============================================================================
- * 5. Dialogs, Modals, Settings, Security, Invite, Shortcuts, Embed & Stats
+ * 5. Dialogs & Modals (Settings, Security, Performance, Shortcuts, Embed, Invite)
+ *    (Strict Single-Layer on [role="dialog"] ONLY — clean header/content/footer!)
  * ============================================================================ */
 [role="dialog"],
-[aria-modal="true"],
-.atlaskit-portal [role="dialog"],
-[class*="modalDialog"],
-[class*="modal-dialog"],
-[class*="dialogContainer"],
-.settings-dialog,
-[class*="settingsDialog"],
-[class*="securityDialog"],
-[class*="inviteMore"],
-[class*="speakerStats"],
-[class*="virtualBackground"],
-[class*="keyboardShortcuts"],
-[class*="embedMeeting"],
-[class*="videoQuality"],
-[class*="baseDialog"] {
+[aria-modal="true"] {
   background-color: var(--starmeet-canvas) !important;
   color: var(--starmeet-ink) !important;
   border: 3px solid var(--starmeet-ink) !important;
   border-radius: 16px !important;
   box-shadow: 8px 8px 0 0 var(--starmeet-ink) !important;
+  overflow: hidden !important;
 }
 
-[role="dialog"] [class*="header"],
-[aria-modal="true"] [class*="header"],
-[class*="modalHeader"] {
+/* Keep ALL inner dialog sub-containers flat & borderless (no concentric boxes!) */
+[role="dialog"] [role="dialog"],
+[role="dialog"] .settings-dialog,
+[role="dialog"] [class*="dialogContainer"],
+[role="dialog"] [class*="baseDialog"],
+[role="dialog"] [class*="settingsDialog"],
+[role="dialog"] [class*="securityDialog"],
+[role="dialog"] [class*="inviteMore"],
+[role="dialog"] [class*="speakerStats"],
+[role="dialog"] [class*="virtualBackground"],
+[role="dialog"] [class*="keyboardShortcuts"],
+[role="dialog"] [class*="embedMeeting"],
+[role="dialog"] [class*="videoQuality"] {
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+[role="dialog"] > div[class*="header"],
+[role="dialog"] [class*="modalHeader"],
+[role="dialog"] [class*="dialogHeader"] {
   background-color: var(--starmeet-yellow) !important;
   color: var(--starmeet-ink) !important;
   border-bottom: 2px solid var(--starmeet-ink) !important;
+  padding: 14px 20px !important;
 }
 
-[role="dialog"] [class*="content"],
-[role="dialog"] [class*="footer"],
-[aria-modal="true"] [class*="content"],
-[aria-modal="true"] [class*="footer"],
-[class*="modalFooter"] {
+[role="dialog"] > div[class*="content"],
+[role="dialog"] [class*="modalContent"] {
   background-color: var(--starmeet-canvas) !important;
   color: var(--starmeet-ink) !important;
 }
 
-[role="dialog"] [class*="footer"],
-[aria-modal="true"] [class*="footer"],
-[class*="modalFooter"] {
+[role="dialog"] > div[class*="footer"],
+[role="dialog"] [class*="modalFooter"] {
+  background-color: var(--starmeet-canvas) !important;
+  color: var(--starmeet-ink) !important;
   border-top: 2px solid var(--starmeet-ink) !important;
 }
 
@@ -826,40 +828,26 @@ button[class*="tertiary"]:hover,
 [role="dialog"] label,
 [role="dialog"] a,
 [role="dialog"] li,
-[role="dialog"] div,
-[aria-modal="true"] h1,
-[aria-modal="true"] h2,
-[aria-modal="true"] h3,
-[aria-modal="true"] p,
-[aria-modal="true"] span,
-[aria-modal="true"] label,
-[aria-modal="true"] a,
-[aria-modal="true"] li,
-[aria-modal="true"] div,
-.settings-dialog * {
+[role="dialog"] div {
   color: var(--starmeet-ink) !important;
 }
 
 [role="dialog"] svg,
-[role="dialog"] svg path,
-[aria-modal="true"] svg,
-[aria-modal="true"] svg path,
-.settings-dialog svg,
-.settings-dialog svg path {
+[role="dialog"] svg path {
   fill: var(--starmeet-ink) !important;
   color: var(--starmeet-ink) !important;
 }
 
-[role="dialog"] input,
+/* Text inputs, selects & textareas ONLY (preserves checkboxes, switches & sliders!) */
+[role="dialog"] input[type="text"],
+[role="dialog"] input[type="password"],
+[role="dialog"] input[type="email"],
+[role="dialog"] input[type="search"],
+[role="dialog"] input[type="url"],
+[role="dialog"] input[type="number"],
+[role="dialog"] input:not([type]),
 [role="dialog"] textarea,
-[role="dialog"] select,
-[role="dialog"] [role="combobox"],
-[aria-modal="true"] input,
-[aria-modal="true"] textarea,
-[aria-modal="true"] select,
-.settings-dialog input,
-.settings-dialog select,
-.settings-dialog textarea {
+[role="dialog"] select {
   background-color: var(--starmeet-card) !important;
   color: var(--starmeet-ink) !important;
   border: 2px solid var(--starmeet-ink) !important;
@@ -872,14 +860,43 @@ select option {
   color: var(--starmeet-ink) !important;
 }
 
-/* Tabs across Settings, Chat/Polls & Dialogs */
-[role="tab"],
-[class*="tabButton"] {
+/* Clean close icon buttons inside dialogs & sidebars */
+[role="dialog"] [aria-label*="Close"],
+[role="dialog"] [aria-label*="بستن"],
+[role="dialog"] [class*="closeIcon"],
+#sideToolbarContainer [aria-label*="Close"],
+#sideToolbarContainer [aria-label*="بستن"],
+.participants_pane [aria-label*="Close"],
+.participants_pane [aria-label*="بستن"] {
   background-color: var(--starmeet-card) !important;
-  color: var(--starmeet-ink) !important;
   border: 2px solid var(--starmeet-ink) !important;
   border-radius: 8px !important;
+  box-shadow: none !important;
+}
+
+[role="dialog"] [aria-label*="Close"]:hover,
+[role="dialog"] [aria-label*="بستن"]:hover,
+#sideToolbarContainer [aria-label*="Close"]:hover,
+#sideToolbarContainer [aria-label*="بستن"]:hover,
+.participants_pane [aria-label*="Close"]:hover,
+.participants_pane [aria-label*="بستن"]:hover {
+  background-color: var(--starmeet-yellow) !important;
+}
+
+/* Tabs across Settings, Chat & Polls */
+[role="tab"],
+[class*="tabButton"] {
+  background-color: transparent !important;
+  color: var(--starmeet-ink) !important;
+  border: 2px solid transparent !important;
+  border-radius: 8px !important;
   font-weight: 800 !important;
+  box-shadow: none !important;
+}
+
+[role="tab"]:hover,
+[class*="tabButton"]:hover {
+  background-color: rgba(17, 17, 17, 0.06) !important;
 }
 
 [role="tab"][aria-selected="true"],
@@ -887,51 +904,58 @@ select option {
 [role="tab"][class*="selected"] {
   background-color: var(--starmeet-yellow) !important;
   color: var(--starmeet-ink) !important;
+  border-color: var(--starmeet-ink) !important;
   font-weight: 900 !important;
 }
 
 /* ============================================================================
- * 6. Chat, Polls & Participants Sidebars
+ * 6. Chat, Polls & Participants Sidebars (Strict Single-Layer Outer Shell!)
  * ============================================================================ */
 #sideToolbarContainer,
-.participants_pane,
-[class*="participantsPane"],
+.participants_pane {
+  background-color: var(--starmeet-canvas) !important;
+  color: var(--starmeet-ink) !important;
+  border-inline-start: 3px solid var(--starmeet-ink) !important;
+  border-inline-end: 3px solid var(--starmeet-ink) !important;
+  border-top: none !important;
+  border-bottom: none !important;
+  box-shadow: none !important;
+}
+
+/* Keep ALL inner sidebar wrappers flat & borderless */
 #chat_container,
 #chatconversation,
+.polls-pane-content,
 [class*="chatContainer"],
 [class*="chat-panel"],
 [class*="pollsPane"],
-.polls-pane-content,
+[class*="participantsPane"],
 [class*="paneContainer"] {
-  background-color: var(--starmeet-canvas) !important;
-  color: var(--starmeet-ink) !important;
-  border: 3px solid var(--starmeet-ink) !important;
-  box-shadow: 5px 5px 0 0 var(--starmeet-ink) !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
 }
 
 #sideToolbarContainer *,
-.participants_pane *,
-[class*="participantsPane"] *,
-#chat_container *,
-[class*="pollsPane"] *,
-.polls-pane-content * {
+.participants_pane * {
   color: var(--starmeet-ink) !important;
 }
 
 #sideToolbarContainer svg,
 #sideToolbarContainer svg path,
 .participants_pane svg,
-.participants_pane svg path,
-[class*="participantsPane"] svg,
-[class*="participantsPane"] svg path {
+.participants_pane svg path {
   fill: var(--starmeet-ink) !important;
   color: var(--starmeet-ink) !important;
 }
 
-#sideToolbarContainer input,
+#sideToolbarContainer input[type="text"],
+#sideToolbarContainer input[type="search"],
+#sideToolbarContainer input:not([type]),
 #sideToolbarContainer textarea,
-.participants_pane input,
-[class*="participantsPane"] input,
+.participants_pane input[type="text"],
+.participants_pane input[type="search"],
+.participants_pane input:not([type]),
 #chat-input-messagebox {
   background-color: var(--starmeet-card) !important;
   color: var(--starmeet-ink) !important;
@@ -945,7 +969,7 @@ select option {
 [class*="chatmessage"]:not(.localuser) {
   background-color: var(--starmeet-card) !important;
   border: 2px solid var(--starmeet-ink) !important;
-  box-shadow: 3px 3px 0 0 var(--starmeet-ink) !important;
+  box-shadow: 2px 2px 0 0 var(--starmeet-ink) !important;
   border-radius: 10px !important;
   color: var(--starmeet-ink) !important;
 }
@@ -954,7 +978,7 @@ select option {
 [class*="localMessage"] {
   background-color: var(--starmeet-yellow) !important;
   border: 2px solid var(--starmeet-ink) !important;
-  box-shadow: 3px 3px 0 0 var(--starmeet-ink) !important;
+  box-shadow: 2px 2px 0 0 var(--starmeet-ink) !important;
   border-radius: 10px !important;
   color: var(--starmeet-ink) !important;
 }
@@ -967,6 +991,7 @@ select option {
   border-radius: 10px !important;
   margin-bottom: 6px !important;
   color: var(--starmeet-ink) !important;
+  box-shadow: none !important;
 }
 
 .participants_pane [class*="listItem"]:hover,
@@ -975,16 +1000,23 @@ select option {
 }
 
 /* ============================================================================
- * 7. Top Subject Header, Live Timer, Participant Count & Lonely Meeting Card
+ * 7. Top Subject Header (Single-Layer Pill) & Hide Extra Badges Next to Timer
  * ============================================================================ */
-.subject-info-container,
 .subject {
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.subject-info-container {
   background-color: var(--starmeet-yellow) !important;
   color: var(--starmeet-ink) !important;
   border: 2px solid var(--starmeet-ink) !important;
   box-shadow: 3px 3px 0 0 var(--starmeet-ink) !important;
   border-radius: 10px !important;
   font-weight: 900 !important;
+  padding: 4px 12px !important;
+  gap: 8px !important;
 }
 
 .subject *,
@@ -995,6 +1027,23 @@ select option {
 .subject svg,
 .subject-info-container svg {
   fill: var(--starmeet-ink) !important;
+}
+
+/* Remove extra badges next to the meeting timer (participants count, insecure warning, HD/E2EE) */
+.subject .participants-count,
+.subject [class*="participantsCount"],
+.subject [class*="insecureRoomName"],
+.subject [class*="videoQuality"],
+.subject [class*="e2ee"],
+.subject-info-container .participants-count,
+.subject-info-container [class*="participantsCount"],
+.subject-info-container [class*="insecureRoomName"],
+.subject-info-container [class*="videoQuality"],
+.subject-info-container [class*="e2ee"],
+[class*="conferenceInfo"] [class*="participantsCount"],
+[class*="conferenceInfo"] [class*="insecureRoomName"],
+[class*="conferenceInfo"] [class*="videoQuality"] {
+  display: none !important;
 }
 
 [data-starmeet-raw-timer="1"] {
@@ -1012,22 +1061,13 @@ select option {
   border: 2px solid var(--starmeet-ink) !important;
   border-radius: 7px !important;
   padding: 1px 8px !important;
-  margin-inline-start: 8px !important;
+  margin-inline-start: 6px !important;
   font-weight: 900 !important;
   font-size: 13px !important;
   line-height: 1.4 !important;
   font-variant-numeric: tabular-nums !important;
   direction: ltr !important;
   letter-spacing: 0.03em !important;
-}
-
-.participants-count,
-[class*="participantsCount"] {
-  background-color: var(--starmeet-card) !important;
-  color: var(--starmeet-ink) !important;
-  border: 2px solid var(--starmeet-ink) !important;
-  border-radius: 8px !important;
-  font-weight: 900 !important;
 }
 
 [class*="lonelyMeeting"],
@@ -1045,11 +1085,9 @@ select option {
 }
 
 /* ============================================================================
- * 8. Notifications / Toasts & Video Stage Tiles
+ * 8. Notifications / Toasts (Single-Layer) & Video Stage Tiles
  * ============================================================================ */
-[class*="notification"]:not([class*="notificationsContainer"]):not([class*="notificationContainer"]),
-[role="alert"],
-[role="status"] {
+[class*="notification"]:not([class*="notificationsContainer"]):not([class*="notificationContainer"]):not([class*="Content"]):not([class*="Header"]):not([class*="Title"]):not([class*="Description"]):not([class*="Icon"]):not([class*="Action"]):not([class*="Close"]) {
   background-color: var(--starmeet-card) !important;
   color: var(--starmeet-ink) !important;
   border: 3px solid var(--starmeet-ink) !important;
@@ -1057,9 +1095,15 @@ select option {
   box-shadow: 5px 5px 0 0 var(--starmeet-ink) !important;
 }
 
-[class*="notification"] *,
-[role="alert"] *,
-[role="status"] * {
+[class*="notification"] [class*="notification"],
+[class*="notification"] [role="alert"],
+[class*="notification"] [role="status"] {
+  border: none !important;
+  box-shadow: none !important;
+  background-color: transparent !important;
+}
+
+[class*="notification"] * {
   color: var(--starmeet-ink) !important;
 }
 
@@ -1098,7 +1142,7 @@ select option {
 
 /* ============================================================================
  * 9. High-Contrast Exceptions (Placed LAST so they always win specificity)
- *    - Tooltips, Hangup/Danger Buttons, Avatars, Badges & Video Nameplates
+ *    - Tooltips, Single-Layer Red Hangup Button, Avatars, Badges & Nameplates
  * ============================================================================ */
 [role="tooltip"],
 [class$="-tooltip"],
@@ -1123,53 +1167,73 @@ select option {
   color: var(--starmeet-yellow) !important;
 }
 
-.toolbox-button .hangup-button,
-.toolbox-button .hangup-button .toolbox-icon,
-.hangup-button,
+/* Hangup Button: style ONLY the .toolbox-icon itself (single layer, crisp red + white SVG!) */
+.toolbox-button .toolbox-icon.hangup-button,
+.toolbox-button .toolbox-icon[class*="hangup"],
+.toolbox-button .toolbox-icon[class*="Hangup"],
 .hangup-button .toolbox-icon,
 .hangup-menu-button .toolbox-icon,
-[class*="hangup"] .toolbox-icon,
-.toolbox-icon.hangup-button,
+[class*="hangupButton"] .toolbox-icon,
+[class*="hangup-button"] .toolbox-icon,
+[class*="hangupMenu"] .toolbox-icon,
+[aria-label*="Leave"] .toolbox-icon,
+[aria-label*="Hangup"] .toolbox-icon,
+[aria-label*="ترک"] .toolbox-icon,
+[aria-label*="خروج"] .toolbox-icon,
+[aria-label*="پایان"] .toolbox-icon,
+.toolbox-content-items > .toolbox-button-wth-dialog:last-child .toolbox-icon,
+.toolbox-content-items > .toolbox-button:last-child .toolbox-icon,
 button[class*="destructive"],
 button[class*="danger"] {
   background-color: var(--starmeet-coral) !important;
   border: 2px solid var(--starmeet-ink) !important;
-  box-shadow: 2px 2px 0 0 var(--starmeet-ink) !important;
   color: #FFFFFF !important;
 }
 
-.toolbox-button .hangup-button:hover,
-.hangup-button:hover,
+.toolbox-button .toolbox-icon.hangup-button:hover,
+.toolbox-button .toolbox-icon[class*="hangup"]:hover,
+.hangup-button .toolbox-icon:hover,
 .hangup-menu-button .toolbox-icon:hover,
-[class*="hangup"] .toolbox-icon:hover,
+[class*="hangupButton"] .toolbox-icon:hover,
+.toolbox-content-items > .toolbox-button-wth-dialog:last-child .toolbox-icon:hover,
+.toolbox-content-items > .toolbox-button:last-child .toolbox-icon:hover,
 button[class*="destructive"]:hover,
 button[class*="danger"]:hover {
   background-color: #DC2626 !important;
   transform: translate(-1px, -1px) !important;
+  box-shadow: 2px 2px 0 0 var(--starmeet-ink) !important;
 }
 
-.toolbox-button .hangup-button *,
-.hangup-button *,
+.toolbox-button .toolbox-icon.hangup-button *,
+.toolbox-button .toolbox-icon[class*="hangup"] *,
+.hangup-button .toolbox-icon *,
 .hangup-menu-button .toolbox-icon *,
-[class*="hangup"] .toolbox-icon *,
-.toolbox-icon.hangup-button *,
+[class*="hangupButton"] .toolbox-icon *,
+.toolbox-content-items > .toolbox-button-wth-dialog:last-child .toolbox-icon *,
+.toolbox-content-items > .toolbox-button:last-child .toolbox-icon *,
 button[class*="destructive"] *,
 button[class*="danger"] * {
   color: #FFFFFF !important;
 }
 
-.toolbox-button .hangup-button svg,
-.toolbox-button .hangup-button svg path,
-.hangup-button svg,
-.hangup-button svg path,
+.toolbox-button .toolbox-icon.hangup-button svg,
+.toolbox-button .toolbox-icon.hangup-button svg path,
+.toolbox-button .toolbox-icon[class*="hangup"] svg,
+.toolbox-button .toolbox-icon[class*="hangup"] svg path,
+.hangup-button .toolbox-icon svg,
+.hangup-button .toolbox-icon svg path,
 .hangup-menu-button .toolbox-icon svg,
 .hangup-menu-button .toolbox-icon svg path,
-[class*="hangup"] .toolbox-icon svg,
-[class*="hangup"] .toolbox-icon svg path,
-.toolbox-icon.hangup-button svg,
-.toolbox-icon.hangup-button svg path,
+[class*="hangupButton"] .toolbox-icon svg,
+[class*="hangupButton"] .toolbox-icon svg path,
+.toolbox-content-items > .toolbox-button-wth-dialog:last-child .toolbox-icon svg,
+.toolbox-content-items > .toolbox-button-wth-dialog:last-child .toolbox-icon svg path,
+.toolbox-content-items > .toolbox-button:last-child .toolbox-icon svg,
+.toolbox-content-items > .toolbox-button:last-child .toolbox-icon svg path,
 button[class*="destructive"] svg,
-button[class*="danger"] svg {
+button[class*="destructive"] svg path,
+button[class*="danger"] svg,
+button[class*="danger"] svg path {
   fill: #FFFFFF !important;
   color: #FFFFFF !important;
 }
@@ -1193,7 +1257,8 @@ button[class*="danger"] svg {
 
 .badge-round,
 .toolbox-button [class*="badge"],
-[class*="badgeRound"] {
+[class*="badgeRound"],
+[class*="participantsCountBadge"] {
   background-color: var(--starmeet-ink) !important;
   color: var(--starmeet-yellow) !important;
   border: 2px solid var(--starmeet-yellow) !important;
@@ -1202,7 +1267,8 @@ button[class*="danger"] svg {
 
 .badge-round *,
 .toolbox-button [class*="badge"] *,
-[class*="badgeRound"] * {
+[class*="badgeRound"] *,
+[class*="participantsCountBadge"] * {
   color: var(--starmeet-yellow) !important;
 }
 
@@ -1247,7 +1313,7 @@ EOF
 <link rel="icon" type="image/x-icon" href="favicon.ico" />
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
-<link rel="stylesheet" href="css/custom.css?v=nb4" />
+<link rel="stylesheet" href="css/custom.css?v=nb5" />
 <script>window.__STARMEET_BRAND__ = { name: '${safe_app_js}', sub: '${safe_sub_js}' };</script>
 EOF
   cat >> "${INSTALL_DIR}/branding/head.html" <<'STARMEET_HEAD_JS'

@@ -38,6 +38,10 @@ config.lobby = {
   enableChat: true,
 };
 config.hideConferenceTimer = false;
+config.conferenceInfo = {
+  alwaysVisible: ['recording'],
+  autoHide: ['subject', 'conference-timer'],
+};
 config.analytics = {
   disabled: true,
 };
