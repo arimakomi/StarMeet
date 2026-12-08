@@ -8,7 +8,7 @@ import {
   RefreshCw,
   Terminal as TerminalIcon,
 } from 'lucide-react';
-import { getSimAdminUrl, getSimPublicUrl, type CliSimState } from '../lib/cliSimulator';
+import { getSimAdminUrl, getSimPortalUrl, getSimPublicUrl, type CliSimState } from '../lib/cliSimulator';
 
 interface CliSimulatorViewProps {
   cliState: CliSimState;
@@ -17,8 +17,9 @@ interface CliSimulatorViewProps {
 
 const QUICK_COMMANDS: Array<{ label: string; cmd: string; highlight?: boolean }> = [
   { label: 'منوی کامل (starmeet)', cmd: 'starmeet', highlight: true },
-  { label: 'لینک پنل ادمین (links)', cmd: 'starmeet links', highlight: true },
-  { label: 'آپدیت (GitHub + Docker)', cmd: 'starmeet update', highlight: true },
+  { label: 'لینک پنل و پورتال (links)', cmd: 'starmeet links', highlight: true },
+  { label: 'وضعیت دیتابیس SQLite', cmd: 'starmeet db status', highlight: true },
+  { label: 'آپدیت (GitHub + DB + Docker)', cmd: 'starmeet update', highlight: true },
   { label: 'آپدیتر نسخه‌های قدیمی (update.sh)', cmd: 'sudo bash update.sh' },
   { label: 'تغییر اسم برند', cmd: 'starmeet edit name AriaMeet' },
   { label: 'تغییر رنگ برند', cmd: 'starmeet edit color #059669' },
@@ -93,13 +94,18 @@ const CLI_REFERENCE: Array<{ cmd: string; desc: string; runCmd: string }> = [
     runCmd: 'starmeet user list',
   },
   {
+    cmd: 'starmeet db status | init | backup',
+    desc: 'مشاهده وضعیت، مقداردهی اولیه یا بکاپ‌گیری فوری از دیتابیس محلی SQLite (/opt/starmeet/data/starmeet.db)',
+    runCmd: 'starmeet db status',
+  },
+  {
     cmd: 'starmeet update [--skip-docker]',
-    desc: 'دریافت آخرین نسخه StarMeet از گیت‌هاب + آپدیت ایمیج‌های داکر Jitsi بدون حذف تنظیمات',
+    desc: 'دریافت آخرین نسخه StarMeet از گیت‌هاب + نصب/مهاجرت دیتابیس محلی SQLite + آپدیت داکر',
     runCmd: 'starmeet update',
   },
   {
     cmd: 'sudo bash update.sh',
-    desc: 'اسکریپت مستقل آپدیتر برای ارتقای نسخه‌های قدیمی‌تر به آخرین نسخه گیت‌هاب و داکر',
+    desc: 'اسکریپت مستقل آپدیتر برای ارتقای نسخه‌های قدیمی‌تر به پورتال جدید و دیتابیس محلی SQLite',
     runCmd: 'sudo bash update.sh',
   },
   {
@@ -111,7 +117,7 @@ const CLI_REFERENCE: Array<{ cmd: string; desc: string; runCmd: string }> = [
 
 export function CliSimulatorView({ cliState, onRunCommand }: CliSimulatorViewProps) {
   const [commandInput, setCommandInput] = useState('');
-  const [copiedUrl, setCopiedUrl] = useState<'meet' | 'admin' | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState<'meet' | 'admin' | 'portal' | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -130,8 +136,9 @@ export function CliSimulatorView({ cliState, onRunCommand }: CliSimulatorViewPro
   const isRunning = cliState.status === 'running';
   const meetUrl = getSimPublicUrl(cliState);
   const adminUrl = getSimAdminUrl(cliState);
+  const portalUrl = getSimPortalUrl(cliState);
 
-  const handleCopy = async (kind: 'meet' | 'admin', value: string) => {
+  const handleCopy = async (kind: 'meet' | 'admin' | 'portal', value: string) => {
     try {
       await navigator.clipboard.writeText(value);
       setCopiedUrl(kind);
@@ -213,8 +220,8 @@ export function CliSimulatorView({ cliState, onRunCommand }: CliSimulatorViewPro
           </div>
         </div>
 
-        {/* Meet & Admin Panel Quick URLs */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-4 border-t border-slate-100">
+        {/* Meet, Portal & Admin Panel Quick URLs */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-4 border-t border-slate-100">
           <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-lg min-w-0">
             <div className="min-w-0">
               <div className="text-[11px] text-slate-500">آدرس اصلی میت (Meet URL)</div>
@@ -228,6 +235,32 @@ export function CliSimulatorView({ cliState, onRunCommand }: CliSimulatorViewPro
               className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-100 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
             >
               {copiedUrl === 'meet' ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
+                  کپی شد
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                  کپی
+                </>
+              )}
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-amber-50 border border-amber-300 rounded-lg min-w-0">
+            <div className="min-w-0">
+              <div className="text-[11px] text-amber-900 font-semibold">پورتال و پنل محلی (SQLite)</div>
+              <div className="text-xs font-mono text-slate-900 truncate mt-0.5" dir="ltr" data-testid="cli-portal-url">
+                {portalUrl}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleCopy('portal', portalUrl)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {copiedUrl === 'portal' ? (
                 <>
                   <Check className="w-3.5 h-3.5 text-emerald-600" aria-hidden="true" />
                   کپی شد

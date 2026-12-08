@@ -122,6 +122,26 @@ services:
     networks:
       meet.jitsi:
 
+  portal:
+    build:
+      context: ./portal
+      dockerfile: Dockerfile
+    restart: ${RESTART_POLICY:-unless-stopped}
+    ports:
+      - "${PORTAL_PORT:-3080}:3080"
+    volumes:
+      - ./data:/data
+    environment:
+      - PORTAL_PORT=3080
+      - STARMEET_DB_PATH=/data/starmeet.db
+      - STARMEET_APP_NAME=${STARMEET_APP_NAME:-StarMeet}
+      - STARMEET_SUBTITLE=${STARMEET_SUBTITLE:-پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا}
+      - STARMEET_PRIMARY_COLOR=${STARMEET_PRIMARY_COLOR:-#2563EB}
+      - PUBLIC_URL=${PUBLIC_URL}
+      - TZ=${TZ:-Asia/Tehran}
+    networks:
+      meet.jitsi:
+
 networks:
   meet.jitsi:
     driver: bridge

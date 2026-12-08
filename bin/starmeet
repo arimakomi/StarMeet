@@ -80,7 +80,9 @@ print_links_banner() {
   printf "${C_CYAN}================================================================${C_RESET}\n"
   printf "  Status:        ${C_GREEN}%s${C_RESET}\n" "${state}"
   printf "  Meet URL:      ${C_BOLD}%s${C_RESET}\n" "${PUBLIC_URL}"
+  printf "  Portal Panel:  ${C_BOLD}http://%s:%s${C_RESET}  (Neo-Brutalism Auth & Panel)\n" "${DOCKER_HOST_ADDRESS}" "${PORTAL_PORT:-3080}"
   printf "  Admin Panel:   ${C_BOLD}%s${C_RESET}\n" "${admin_url}"
+  printf "  Local DB:      %s/data/starmeet.db (SQLite)\n" "${INSTALL_DIR}"
   printf "  HTTP Link:     %s\n" "${http_url}"
   printf "  Media UDP:     %s:%s/udp\n" "${DOCKER_HOST_ADDRESS}" "${JVB_PORT}"
   printf "  Brand Color:   %s | Theme: %s | Lang: %s\n" "${STARMEET_PRIMARY_COLOR:-#2563EB}" "${STARMEET_THEME_MODE:-dark}" "${STARMEET_DEFAULT_LANG:-fa}"
@@ -637,6 +639,15 @@ cmd_rebuild_branding() {
   ok "Branding files regenerated from ${ENV_FILE}."
 }
 
+cmd_db() {
+  local action="${1:-status}"
+  if [[ -f "${INSTALL_DIR}/scripts/init-db.sh" ]]; then
+    STARMEET_DIR="${INSTALL_DIR}" bash "${INSTALL_DIR}/scripts/init-db.sh" "${action}"
+  else
+    err "Database helper script not found at ${INSTALL_DIR}/scripts/init-db.sh. Run 'starmeet update' first."
+  fi
+}
+
 cmd_update() {
   local raw_updater="https://raw.githubusercontent.com/${REPO_SLUG}/${REPO_BRANCH}/update.sh"
   local tmp_updater
@@ -736,6 +747,7 @@ main() {
     ssl)              cmd_ssl "$@" ;;
     doctor)           cmd_doctor "$@" ;;
     update)           cmd_update "$@" ;;
+    db)               cmd_db "$@" ;;
     rebuild-branding) cmd_rebuild_branding ;;
     uninstall)        cmd_uninstall "$@" ;;
     help|-h|--help)   cmd_help ;;

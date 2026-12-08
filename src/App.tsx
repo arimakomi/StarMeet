@@ -1,12 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  Copy,
   Download,
   FolderGit2,
   Image as ImageIcon,
+  Lock,
   Menu,
+  Mic,
+  MicOff,
+  MonitorUp,
+  PhoneOff,
   Sliders,
-  Terminal,
+  UserPlus,
+  Video,
+  VideoOff,
   X,
 } from 'lucide-react';
 import {
@@ -16,14 +24,35 @@ import {
   type CliSimState,
 } from './lib/cliSimulator';
 import { deriveBrandPalette } from './lib/colorUtils';
+import {
+  createLocalMeeting,
+  createLocalRoom,
+  deleteLocalMeeting,
+  deleteLocalRoom,
+  deleteLocalUser,
+  incrementRoomSession,
+  loadLocalPortalDb,
+  loginLocalUser,
+  recordLocalDbBackup,
+  registerLocalUser,
+  saveLocalPortalDb,
+  toggleRoomLobby,
+  updateMeetingStatus,
+  updateUserRoleOrStatus,
+  type PublicPortalUser,
+} from './lib/localPortalDb';
 import { generateResizedLogoAssets, type RenderedLogoAsset } from './lib/logoResizer';
 import {
   generateRepositoryFiles,
+  getPublicMeetUrl,
   hasValidationErrors,
   validateConfig,
 } from './lib/repoGenerator';
 import {
   DEFAULT_CONFIG,
+  type LocalPortalDbState,
+  type MeetingStatus,
+  type PortalUserRole,
   type StarMeetConfig,
   type StarMeetFeatures,
 } from './lib/types';
@@ -32,41 +61,26 @@ import { ConfiguratorView } from './components/ConfiguratorView';
 import { RepoExplorerView } from './components/RepoExplorerView';
 import { CliSimulatorView } from './components/CliSimulatorView';
 import { LogoResizerView } from './components/LogoResizerView';
+import { PortalLandingView } from './components/PortalLandingView';
+import { PortalAuthModal } from './components/PortalAuthModal';
+import { PortalDashboardView } from './components/PortalDashboardView';
 
-type ActiveSection = 'configurator' | 'repo' | 'cli' | 'logo';
+type TopView = 'landing' | 'panel' | 'studio' | 'cli';
+type StudioTab = 'configurator' | 'repo' | 'logo';
 
 const STORAGE_KEY = 'starmeet_config_v1';
 
-const NAV_ITEMS: Array<{
-  id: ActiveSection;
-  label: string;
-  breadcrumb: string;
-  icon: typeof Sliders;
-}> = [
-  {
-    id: 'configurator',
-    label: 'سفارشی‌سازی و نصب',
-    breadcrumb: 'سفارشی‌سازی و نصب',
-    icon: Sliders,
-  },
-  {
-    id: 'repo',
-    label: 'فایل‌های ریپازیتوری',
-    breadcrumb: 'فایل‌های ریپازیتوری',
-    icon: FolderGit2,
-  },
-  {
-    id: 'cli',
-    label: 'شبیه‌ساز CLI و نصب',
-    breadcrumb: 'شبیه‌ساز CLI و نصب',
-    icon: Terminal,
-  },
-  {
-    id: 'logo',
-    label: 'تبدیل خودکار لوگو',
-    breadcrumb: 'تبدیل خودکار لوگو',
-    icon: ImageIcon,
-  },
+const TOP_NAV_LINKS: Array<{ id: TopView; label: string }> = [
+  { id: 'landing', label: 'صفحه اصلی' },
+  { id: 'panel', label: 'پنل کاربری' },
+  { id: 'studio', label: 'استودیو ریپو' },
+  { id: 'cli', label: 'شبیه‌ساز CLI' },
+];
+
+const STUDIO_TABS: Array<{ id: StudioTab; label: string; icon: typeof Sliders }> = [
+  { id: 'configurator', label: 'پیکربندی برند و پورت', icon: Sliders },
+  { id: 'repo', label: 'فایل‌های ریپازیتوری', icon: FolderGit2 },
+  { id: 'logo', label: 'تبدیل خودکار لوگو', icon: ImageIcon },
 ];
 
 function loadSavedConfig(): StarMeetConfig {
@@ -89,23 +103,39 @@ function loadSavedConfig(): StarMeetConfig {
 
 export default function App() {
   const [config, setConfig] = useState<StarMeetConfig>(loadSavedConfig);
-  const [activeSection, setActiveSection] = useState<ActiveSection>('configurator');
-  const [selectedRepoPath, setSelectedRepoPath] = useState<string>('install.sh');
+  const [activeView, setActiveView] = useState<TopView>('landing');
+  const [studioTab, setStudioTab] = useState<StudioTab>('configurator');
+  const [selectedRepoPath, setSelectedRepoPath] = useState<string>('portal/server.js');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  // Local Portal DB & strictly in-memory authenticated session (never persisted in localStorage)
+  const [portalDb, setPortalDb] = useState<LocalPortalDbState>(loadLocalPortalDb);
+  const [currentUser, setCurrentUser] = useState<PublicPortalUser | null>(null);
+  const [, setSessionToken] = useState<string | null>(null);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('register');
+
+  // Interactive Live Room Preview Modal state
+  const [activeRoomSlug, setActiveRoomSlug] = useState<string | null>(null);
+  const [roomMicMuted, setRoomMicMuted] = useState(false);
+  const [roomCamOff, setRoomCamOff] = useState(false);
+  const [roomScreenShare, setRoomScreenShare] = useState(false);
+  const [roomLinkCopied, setRoomLinkCopied] = useState(false);
+
+  // Branding & CLI Simulator state
   const [uploadedLogoDataUrl, setUploadedLogoDataUrl] = useState<string | null>(null);
   const [uploadedLogoName, setUploadedLogoName] = useState<string | null>(null);
   const [logoAssets, setLogoAssets] = useState<RenderedLogoAsset[]>([]);
   const [logoWarning, setLogoWarning] = useState<string | undefined>(undefined);
-
   const [cliState, setCliState] = useState<CliSimState>(() => createInitialCliState(config));
-  const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const errors = useMemo(() => validateConfig(config), [config]);
   const isInvalid = hasValidationErrors(errors);
   const repoFiles = useMemo(() => generateRepositoryFiles(config), [config]);
   const palette = useMemo(() => deriveBrandPalette(config.primaryColor), [config.primaryColor]);
   const displayBrandName = config.appName.trim() || 'StarMeet';
+  const meetBaseUrl = useMemo(() => getPublicMeetUrl(config).replace(/\/+$/, ''), [config]);
   const faviconUrl =
     logoAssets.find((a) => a.spec.id === 'favicon')?.dataUrl ??
     logoAssets.find((a) => a.spec.id === 'pwa-192')?.dataUrl ??
@@ -113,9 +143,16 @@ export default function App() {
   const brandLogoUrl =
     logoAssets.find((a) => a.spec.id === 'pwa-192')?.dataUrl ?? faviconUrl;
 
+  const showNotice = (message: string) => {
+    setNotice(message);
+    window.setTimeout(() => {
+      setNotice((prev) => (prev === message ? null : prev));
+    }, 3500);
+  };
+
   // Sync browser tab title and site favicon with current brand name & logo
   useEffect(() => {
-    document.title = `${displayBrandName} — سازنده ریپازیتوری و نصب‌کننده سفارشی Jitsi Meet`;
+    document.title = `${displayBrandName} — پلتفرم جلسات ویدیویی محلی و پنل مدیریت`;
     if (!faviconUrl) return;
     let iconLink = document.querySelector<HTMLLinkElement>('link#app-favicon, link[rel="icon"]');
     if (!iconLink) {
@@ -128,7 +165,7 @@ export default function App() {
     iconLink.href = faviconUrl;
   }, [displayBrandName, faviconUrl]);
 
-  // Persist configuration locally
+  // Persist branding/deployment config locally
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
@@ -137,12 +174,17 @@ export default function App() {
     }
   }, [config]);
 
-  // Keep CLI simulator synced with latest ports, name, color, domain
+  // Persist local SQLite mirror DB locally
+  useEffect(() => {
+    saveLocalPortalDb(portalDb);
+  }, [portalDb]);
+
+  // Keep CLI simulator synced with latest config
   useEffect(() => {
     setCliState((prev) => syncCliStateWithConfig(prev, config));
   }, [config]);
 
-  // Render auto-resized logo variants via browser Canvas whenever source, color, name, or fit changes
+  // Auto-resize logo variants via Canvas
   useEffect(() => {
     let cancelled = false;
     generateResizedLogoAssets({
@@ -206,11 +248,190 @@ export default function App() {
     }
   };
 
+  const handleNavigate = (view: TopView) => {
+    setActiveView(view);
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0 });
+  };
+
+  const handleOpenAuth = (mode: 'login' | 'register') => {
+    setAuthModalMode(portalDb.users.length === 0 ? 'register' : mode);
+    setAuthModalOpen(true);
+    setMobileMenuOpen(false);
+  };
+
+  const handleRegister = async (input: {
+    fullName: string;
+    email: string;
+    password: string;
+  }): Promise<string | null> => {
+    const res = await registerLocalUser(portalDb, input);
+    if (!res.ok || !res.user) {
+      return res.error ?? 'خطا در ثبت‌نام کاربر.';
+    }
+    setPortalDb(res.db);
+    setCurrentUser(res.user);
+    setSessionToken(res.sessionToken ?? null);
+    setActiveView('panel');
+    showNotice(
+      res.user.role === 'admin'
+        ? `حساب مدیر کل برای ${res.user.fullName} ساخته شد و وارد پنل شدید.`
+        : `خوش آمدید ${res.user.fullName}! وارد پنل کاربری شدید.`,
+    );
+    return null;
+  };
+
+  const handleLogin = async (input: {
+    email: string;
+    password: string;
+  }): Promise<string | null> => {
+    const res = await loginLocalUser(portalDb, input);
+    if (!res.ok || !res.user) {
+      return res.error ?? 'ورود ناموفق بود.';
+    }
+    setPortalDb(res.db);
+    setCurrentUser(res.user);
+    setSessionToken(res.sessionToken ?? null);
+    setActiveView('panel');
+    showNotice(`خوش آمدید ${res.user.fullName}!`);
+    return null;
+  };
+
+  const handleLogout = () => {
+    setCurrentUser(null);
+    setSessionToken(null);
+    setActiveView('landing');
+    showNotice('با موفقیت از حساب کاربری خارج شدید.');
+  };
+
+  const handleJoinRoom = (slug: string) => {
+    const actorName = currentUser?.fullName ?? 'مهمان';
+    setPortalDb((prev) => incrementRoomSession(prev, actorName, slug));
+    setActiveRoomSlug(slug);
+    setRoomMicMuted(false);
+    setRoomCamOff(false);
+    setRoomScreenShare(false);
+    setRoomLinkCopied(false);
+  };
+
+  const handleCreateRoom = (input: {
+    title: string;
+    slug: string;
+    lobbyEnabled: boolean;
+    hasPasscode: boolean;
+    passcodeHint: string;
+    maxParticipants: number;
+    isPermanent: boolean;
+  }): string | null => {
+    if (!currentUser) return 'ابتدا وارد حساب کاربری شوید.';
+    const res = createLocalRoom(portalDb, currentUser, input);
+    if (!res.ok) return res.error ?? 'خطا در ساخت اتاق.';
+    setPortalDb(res.db);
+    showNotice(`اتاق «${res.room?.title}» در دیتابیس محلی ذخیره شد.`);
+    return null;
+  };
+
+  const handleToggleRoomLobby = (roomId: string) => {
+    if (!currentUser) return;
+    setPortalDb((prev) => toggleRoomLobby(prev, currentUser, roomId));
+  };
+
+  const handleDeleteRoom = (roomId: string) => {
+    if (!currentUser) return;
+    setPortalDb((prev) => deleteLocalRoom(prev, currentUser, roomId));
+  };
+
+  const handleCreateMeeting = (input: {
+    title: string;
+    roomSlug: string;
+    date: string;
+    time: string;
+    durationMinutes: number;
+    notes: string;
+  }): string | null => {
+    if (!currentUser) return 'ابتدا وارد حساب کاربری شوید.';
+    const res = createLocalMeeting(portalDb, currentUser, input);
+    if (!res.ok) return res.error ?? 'خطا در ثبت جلسه.';
+    setPortalDb(res.db);
+    showNotice(`جلسه «${res.meeting?.title}» زمان‌بندی شد.`);
+    return null;
+  };
+
+  const handleUpdateMeetingStatus = (meetingId: string, status: MeetingStatus) => {
+    if (!currentUser) return;
+    setPortalDb((prev) => updateMeetingStatus(prev, currentUser, meetingId, status));
+  };
+
+  const handleDeleteMeeting = (meetingId: string) => {
+    if (!currentUser) return;
+    setPortalDb((prev) => deleteLocalMeeting(prev, currentUser, meetingId));
+  };
+
+  const handleAdminCreateUser = async (input: {
+    fullName: string;
+    email: string;
+    password: string;
+    role: PortalUserRole;
+  }): Promise<string | null> => {
+    if (!currentUser || currentUser.role !== 'admin') {
+      return 'فقط مدیر کل اجازه ساخت حساب کاربری جدید را دارد.';
+    }
+    const res = await registerLocalUser(portalDb, input, currentUser.fullName);
+    if (!res.ok) return res.error ?? 'خطا در افزودن کاربر.';
+    setPortalDb(res.db);
+    showNotice(`کاربر «${input.fullName}» به دیتابیس محلی اضافه شد.`);
+    return null;
+  };
+
+  const handleUpdateUser = (
+    userId: string,
+    patch: { role?: PortalUserRole; active?: boolean },
+  ): string | null => {
+    if (!currentUser) return 'دسترسی غیرمجاز.';
+    const res = updateUserRoleOrStatus(portalDb, currentUser, userId, patch);
+    if (!res.ok) return res.error ?? 'خطا در ویرایش کاربر.';
+    setPortalDb(res.db);
+    return null;
+  };
+
+  const handleDeleteUser = (userId: string): string | null => {
+    if (!currentUser) return 'دسترسی غیرمجاز.';
+    const res = deleteLocalUser(portalDb, currentUser, userId);
+    if (!res.ok) return res.error ?? 'خطا در حذف کاربر.';
+    setPortalDb(res.db);
+    return null;
+  };
+
+  const handleExportLocalDb = () => {
+    const actorName = currentUser?.fullName ?? 'admin';
+    const updatedDb = recordLocalDbBackup(portalDb, actorName);
+    setPortalDb(updatedDb);
+
+    // Strip password hashes & salts from exported JSON backup metadata preview if desired,
+    // or keep sanitized backup snapshot
+    const safeSnapshot = {
+      ...updatedDb,
+      users: updatedDb.users.map(({ passwordHash: _h, passwordSalt: _s, ...pub }) => pub),
+    };
+    const blob = new Blob([JSON.stringify(safeSnapshot, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `starmeet-local-db-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    showNotice('نسخه پشتیبان JSON از دیتابیس محلی دانلود شد.');
+  };
+
   const handleDownloadZip = () => {
     if (isInvalid) {
-      setActiveSection('configurator');
-      setDownloadNotice('ابتدا خطاهای فرم پیکربندی را برطرف کنید.');
-      setTimeout(() => setDownloadNotice(null), 3000);
+      setActiveView('studio');
+      setStudioTab('configurator');
+      showNotice('ابتدا خطاهای فرم پیکربندی را برطرف کنید.');
       return;
     }
 
@@ -220,7 +441,6 @@ export default function App() {
       executable: file.executable,
     }));
 
-    // Bundle all 6 pre-resized PNG logo assets directly inside branding/assets/
     for (const asset of logoAssets) {
       const bytes = dataUrlToUint8Array(asset.dataUrl);
       if (bytes) {
@@ -242,257 +462,455 @@ export default function App() {
     link.remove();
     URL.revokeObjectURL(url);
 
-    setDownloadNotice(`فایل ${config.repoName}-repo.zip با ${entries.length} فایل دانلود شد.`);
-    setTimeout(() => setDownloadNotice(null), 3500);
+    showNotice(`فایل ${config.repoName}-repo.zip با ${entries.length} فایل دانلود شد.`);
   };
 
-  const activeNav = NAV_ITEMS.find((n) => n.id === activeSection) ?? NAV_ITEMS[0];
+  const activeRoomLink = activeRoomSlug ? `${meetBaseUrl}/${activeRoomSlug}` : '';
 
-  const handleSelectNav = (id: ActiveSection) => {
-    setActiveSection(id);
-    setMobileMenuOpen(false);
-    window.scrollTo({ top: 0 });
+  const handleCopyActiveRoomLink = async () => {
+    if (!activeRoomLink) return;
+    try {
+      await navigator.clipboard.writeText(activeRoomLink);
+      setRoomLinkCopied(true);
+      setTimeout(() => setRoomLinkCopied(false), 1800);
+    } catch {
+      setRoomLinkCopied(false);
+    }
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 bg-white border-l border-slate-200 sticky top-0 h-screen">
-        <div className="h-14 px-5 flex items-center border-b border-slate-200">
-          <div className="flex items-center gap-2.5 min-w-0">
-            {brandLogoUrl ? (
-              <img
-                src={brandLogoUrl}
-                alt={`لوگوی ${displayBrandName}`}
-                referrerPolicy="no-referrer"
-                data-testid="sidebar-brand-logo"
-                className="w-7 h-7 rounded-md object-contain shrink-0"
-              />
-            ) : (
-              <span
-                className="w-7 h-7 rounded-md flex items-center justify-center text-xs font-bold shrink-0"
-                style={{ backgroundColor: palette.base, color: palette.textOnPrimary }}
-                aria-hidden="true"
-              >
-                {displayBrandName.slice(0, 1).toUpperCase()}
-              </span>
-            )}
-            <span
-              data-testid="sidebar-brand-name"
-              className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap truncate"
+    <div className="min-h-screen nb-canvas text-[#111111] flex flex-col">
+      {/* Strict 3-Zone Neo-Brutalism Top Bar */}
+      <header className="sticky top-0 z-40 h-16 bg-white border-b-2 border-[#111111]">
+        <div className="max-w-[1320px] mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
+          {/* Zone 1: Brand Wordmark + Live Logo */}
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              aria-label="باز کردن منو"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              className="lg:hidden p-1.5 bg-white border-2 border-[#111111] rounded-md cursor-pointer"
             >
-              {displayBrandName}
-            </span>
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleNavigate('landing')}
+              className="flex items-center gap-2.5 shrink-0 cursor-pointer"
+            >
+              {brandLogoUrl ? (
+                <img
+                  src={brandLogoUrl}
+                  alt={`لوگوی ${displayBrandName}`}
+                  referrerPolicy="no-referrer"
+                  data-testid="topbar-brand-logo"
+                  className="w-8 h-8 rounded-md border-2 border-[#111111] object-contain bg-white shrink-0"
+                />
+              ) : (
+                <span
+                  className="w-8 h-8 rounded-md border-2 border-[#111111] flex items-center justify-center text-sm font-black shrink-0"
+                  style={{ backgroundColor: palette.base, color: palette.textOnPrimary }}
+                  aria-hidden="true"
+                >
+                  {displayBrandName.slice(0, 1).toUpperCase()}
+                </span>
+              )}
+              <span
+                data-testid="topbar-brand-name"
+                className="text-lg font-black tracking-tight text-[#111111] whitespace-nowrap"
+              >
+                {displayBrandName}
+              </span>
+            </button>
+          </div>
+
+          {/* Zone 2: 4 Single-Line Text Navigation Links */}
+          <nav
+            aria-label="ناوبری اصلی"
+            className="hidden lg:flex items-center gap-7"
+          >
+            {TOP_NAV_LINKS.map((item) => {
+              const isActive = activeView === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleNavigate(item.id)}
+                  aria-current={isActive ? 'page' : undefined}
+                  data-testid={`nav-${item.id}`}
+                  className={`text-sm whitespace-nowrap shrink-0 pb-1 transition-colors cursor-pointer ${
+                    isActive
+                      ? 'font-black text-[#111111] border-b-2 border-[#111111]'
+                      : 'font-semibold text-[#525252] hover:text-[#111111]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Zone 3: Single Primary Action Button */}
+          <div className="flex items-center shrink-0">
+            {currentUser ? (
+              <button
+                type="button"
+                onClick={() => handleNavigate('panel')}
+                data-testid="topbar-user-cta"
+                className="nb-btn bg-[#A7F3D0] text-[#111111] px-4 py-2 text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                {currentUser.fullName}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleOpenAuth(portalDb.users.length === 0 ? 'register' : 'login')}
+                data-testid="topbar-auth-cta"
+                className="nb-btn bg-[#FFE600] text-[#111111] px-4 py-2 text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                ورود / ثبت‌نام
+              </button>
+            )}
           </div>
         </div>
+      </header>
 
-        <nav className="flex-1 p-3 space-y-1" aria-label="بخش‌های اصلی">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = item.id === activeSection;
+      {/* Mobile Navigation Drawer */}
+      {mobileMenuOpen && (
+        <div className="lg:hidden bg-white border-b-2 border-[#111111] px-4 py-3 space-y-2">
+          {TOP_NAV_LINKS.map((item) => {
+            const isActive = activeView === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() => handleSelectNav(item.id)}
-                aria-current={active ? 'page' : undefined}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                  active
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                onClick={() => handleNavigate(item.id)}
+                className={`w-full text-right px-3.5 py-2.5 text-sm font-extrabold rounded-md border-2 cursor-pointer ${
+                  isActive
+                    ? 'bg-[#FFE600] border-[#111111] text-[#111111]'
+                    : 'bg-[#FAF7F0] border-transparent text-[#262626]'
                 }`}
               >
-                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>{item.label}</span>
+                {item.label}
               </button>
             );
           })}
-        </nav>
-
-        {/* Quiet Repo Summary Footer */}
-        <div className="p-4 border-t border-slate-200 space-y-1.5 text-xs text-slate-500">
-          <div className="font-mono text-slate-800 truncate" dir="ltr">
-            github.com/{config.repoOwner}/{config.repoName}
-          </div>
-          <div className="flex items-center gap-1.5 tabular-nums">
-            <span>{repoFiles.length} فایل</span>
-            <span aria-hidden="true">·</span>
-            <span>پورت {config.httpsPort}</span>
-            <span aria-hidden="true">·</span>
-            <span>{cliState.status === 'running' ? 'روشن' : 'متوقف'}</span>
-          </div>
-        </div>
-      </aside>
-
-      {/* Mobile Navigation Drawer */}
-      {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-slate-900/40"
-            onClick={() => setMobileMenuOpen(false)}
-            aria-hidden="true"
-          />
-          <aside className="relative z-10 w-64 max-w-[80vw] bg-white h-full flex flex-col border-l border-slate-200">
-            <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200">
-              <div className="flex items-center gap-2 min-w-0">
-                {brandLogoUrl ? (
-                  <img
-                    src={brandLogoUrl}
-                    alt={`لوگوی ${displayBrandName}`}
-                    referrerPolicy="no-referrer"
-                    className="w-6 h-6 rounded-md object-contain shrink-0"
-                  />
-                ) : (
-                  <span
-                    className="w-6 h-6 rounded-md flex items-center justify-center text-xs font-bold shrink-0"
-                    style={{ backgroundColor: palette.base, color: palette.textOnPrimary }}
-                    aria-hidden="true"
-                  >
-                    {displayBrandName.slice(0, 1).toUpperCase()}
-                  </span>
-                )}
-                <span className="text-base font-bold text-slate-900 truncate">
-                  {displayBrandName}
-                </span>
-              </div>
-              <button
-                type="button"
-                aria-label="بستن منو"
-                onClick={() => setMobileMenuOpen(false)}
-                className="p-2 text-slate-600 hover:text-slate-900 rounded-lg cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <nav className="flex-1 p-3 space-y-1" aria-label="منوی موبایل">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = item.id === activeSection;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleSelectNav(item.id)}
-                    aria-current={active ? 'page' : undefined}
-                    className={`w-full flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
-                      active
-                        ? 'bg-slate-900 text-white'
-                        : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-          </aside>
         </div>
       )}
 
-      {/* Main Content Shell */}
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Bar Contract: Breadcrumb on start + 1 Primary Action on end */}
-        <header className="h-14 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              aria-label="باز کردن منوی ناوبری"
-              onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 -mr-2 text-slate-600 hover:text-slate-900 rounded-lg cursor-pointer"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <nav aria-label="مسیر فعلی" className="flex items-center gap-2 text-sm min-w-0">
-              <span className="font-mono text-slate-500 hidden sm:inline whitespace-nowrap" dir="ltr">
-                {config.repoOwner}/{config.repoName}
-              </span>
-              <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
-                /
-              </span>
-              <h1 className="font-semibold text-slate-900 truncate whitespace-nowrap">
-                {activeNav.breadcrumb}
-              </h1>
-            </nav>
-          </div>
-
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={handleDownloadZip}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>دانلود ریپازیتوری (ZIP)</span>
-            </button>
-          </div>
-        </header>
-
-        {/* Action Feedback Banner (only when user downloads or validation blocks export) */}
-        {downloadNotice && (
-          <div
-            role="status"
-            className={`px-6 py-2.5 text-xs font-medium border-b flex items-center gap-2 ${
-              isInvalid
-                ? 'bg-red-50 text-red-700 border-red-200'
-                : 'bg-emerald-50 text-emerald-800 border-emerald-200'
-            }`}
-          >
+      {/* Ephemeral Status Toast Bar (only when an action occurred) */}
+      {notice && (
+        <div
+          role="status"
+          className="bg-[#A7F3D0] border-b-2 border-[#111111] px-4 sm:px-6 py-2.5 text-xs font-extrabold text-[#111111]"
+        >
+          <div className="max-w-[1320px] mx-auto flex items-center gap-2">
             <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>{downloadNotice}</span>
+            <span>{notice}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Main Active View */}
+      <main className="flex-1 w-full">
+        {activeView === 'landing' && (
+          <PortalLandingView
+            config={config}
+            brandLogoUrl={brandLogoUrl}
+            db={portalDb}
+            currentUser={currentUser}
+            onOpenAuth={handleOpenAuth}
+            onOpenPanel={() => handleNavigate('panel')}
+            onOpenStudio={() => handleNavigate('studio')}
+            onJoinRoom={handleJoinRoom}
+          />
+        )}
+
+        {activeView === 'panel' && (
+          <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-8">
+            {currentUser ? (
+              <PortalDashboardView
+                config={config}
+                db={portalDb}
+                currentUser={currentUser}
+                onLogout={handleLogout}
+                onConfigChange={handleConfigChange}
+                onJoinRoom={handleJoinRoom}
+                onCreateRoom={handleCreateRoom}
+                onToggleRoomLobby={handleToggleRoomLobby}
+                onDeleteRoom={handleDeleteRoom}
+                onCreateMeeting={handleCreateMeeting}
+                onUpdateMeetingStatus={handleUpdateMeetingStatus}
+                onDeleteMeeting={handleDeleteMeeting}
+                onAdminCreateUser={handleAdminCreateUser}
+                onUpdateUser={handleUpdateUser}
+                onDeleteUser={handleDeleteUser}
+                onExportLocalDb={handleExportLocalDb}
+                onOpenStudio={() => handleNavigate('studio')}
+              />
+            ) : (
+              <section className="max-w-xl mx-auto my-8 nb-card bg-white p-7 sm:p-9 space-y-5 text-center">
+                <div className="w-12 h-12 mx-auto bg-[#FFE600] border-2 border-[#111111] rounded-md flex items-center justify-center">
+                  <Lock className="w-6 h-6 text-[#111111]" aria-hidden="true" />
+                </div>
+                <h1 className="text-2xl font-black text-[#111111]">
+                  {portalDb.users.length === 0
+                    ? 'اولین حساب مدیر محلی را بسازید'
+                    : 'ورود به پنل مدیریت و جلسات'}
+                </h1>
+                <p className="text-sm font-medium text-[#525252] leading-7">
+                  {portalDb.users.length === 0
+                    ? 'تمام داده‌ها و حساب‌ها روی دیتابیس محلی SQLite ذخیره می‌شوند. اولین کاربری که ثبت‌نام کند به‌صورت خودکار مدیر کل (Admin) سرور خواهد شد.'
+                    : 'برای مدیریت اتاق‌ها، زمان‌بندی جلسات، کاربران و مشاهده وضعیت دیتابیس محلی وارد حساب کاربری خود شوید یا حساب جدید بسازید.'}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAuth('register')}
+                    className="nb-btn bg-[#FFE600] text-[#111111] px-5 py-3 text-sm font-extrabold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <UserPlus className="w-4 h-4" aria-hidden="true" />
+                    <span>
+                      {portalDb.users.length === 0 ? 'ثبت‌نام مدیر کل (Admin)' : 'ثبت‌نام کاربر جدید'}
+                    </span>
+                  </button>
+                  {portalDb.users.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenAuth('login')}
+                      className="nb-btn bg-white text-[#111111] px-5 py-3 text-sm font-extrabold whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      ورود به حساب
+                    </button>
+                  )}
+                </div>
+              </section>
+            )}
           </div>
         )}
 
-        {/* Active Workspace Content */}
-        <main className="flex-1 p-4 sm:p-6 max-w-[1360px] w-full mx-auto">
-          {activeSection === 'configurator' && (
-            <ConfiguratorView
-              config={config}
-              errors={errors}
-              uploadedLogoName={uploadedLogoName}
-              logoAssets={logoAssets}
-              logoWarning={logoWarning}
-              onChange={handleConfigChange}
-              onFeatureToggle={handleFeatureToggle}
-              onLogoUpload={handleLogoUpload}
-              onClearUploadedLogo={handleClearUploadedLogo}
-              onResetDefaults={handleResetDefaults}
-            />
-          )}
+        {activeView === 'studio' && (
+          <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-8 space-y-6">
+            {/* Neo-Brutalist Studio Toolbar */}
+            <section className="nb-card bg-white p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-2">
+                {STUDIO_TABS.map((tab) => {
+                  const Icon = tab.icon;
+                  const active = studioTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setStudioTab(tab.id)}
+                      data-testid={`studio-tab-${tab.id}`}
+                      className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-extrabold rounded-md border-2 border-[#111111] whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-[#111111] text-white'
+                          : 'bg-[#FAF7F0] text-[#111111] hover:bg-[#FFE600]'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>
+                        {tab.label}
+                        {tab.id === 'repo' ? ` (${repoFiles.length})` : ''}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
 
-          {activeSection === 'repo' && (
-            <RepoExplorerView
-              files={repoFiles}
-              config={config}
-              selectedPath={selectedRepoPath}
-              logoPreviewUrl={
-                logoAssets.find((a) => a.spec.id === 'pwa-192')?.dataUrl ??
-                logoAssets.find((a) => a.spec.id === 'favicon')?.dataUrl ??
-                null
-              }
-              onSelectPath={setSelectedRepoPath}
-              onDownloadZip={handleDownloadZip}
-            />
-          )}
+              <button
+                type="button"
+                onClick={handleDownloadZip}
+                className="nb-btn bg-[#FFE600] text-[#111111] px-4 py-2 text-xs font-extrabold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>دانلود ریپازیتوری (ZIP)</span>
+              </button>
+            </section>
 
-          {activeSection === 'cli' && (
+            {studioTab === 'configurator' && (
+              <ConfiguratorView
+                config={config}
+                errors={errors}
+                uploadedLogoName={uploadedLogoName}
+                logoAssets={logoAssets}
+                logoWarning={logoWarning}
+                onChange={handleConfigChange}
+                onFeatureToggle={handleFeatureToggle}
+                onLogoUpload={handleLogoUpload}
+                onClearUploadedLogo={handleClearUploadedLogo}
+                onResetDefaults={handleResetDefaults}
+              />
+            )}
+
+            {studioTab === 'repo' && (
+              <RepoExplorerView
+                files={repoFiles}
+                config={config}
+                selectedPath={selectedRepoPath}
+                logoPreviewUrl={brandLogoUrl}
+                onSelectPath={setSelectedRepoPath}
+                onDownloadZip={handleDownloadZip}
+              />
+            )}
+
+            {studioTab === 'logo' && (
+              <LogoResizerView
+                config={config}
+                uploadedLogoName={uploadedLogoName}
+                logoAssets={logoAssets}
+                logoWarning={logoWarning}
+                onChange={handleConfigChange}
+                onLogoUpload={handleLogoUpload}
+                onClearUploadedLogo={handleClearUploadedLogo}
+                onDownloadZip={handleDownloadZip}
+              />
+            )}
+          </div>
+        )}
+
+        {activeView === 'cli' && (
+          <div className="max-w-[1320px] mx-auto px-4 sm:px-6 py-8">
             <CliSimulatorView cliState={cliState} onRunCommand={handleRunCliCommand} />
-          )}
+          </div>
+        )}
+      </main>
 
-          {activeSection === 'logo' && (
-            <LogoResizerView
-              config={config}
-              uploadedLogoName={uploadedLogoName}
-              logoAssets={logoAssets}
-              logoWarning={logoWarning}
-              onChange={handleConfigChange}
-              onLogoUpload={handleLogoUpload}
-              onClearUploadedLogo={handleClearUploadedLogo}
-              onDownloadZip={handleDownloadZip}
-            />
-          )}
-        </main>
-      </div>
+      {/* Local Auth Modal (Sign Up / Login) */}
+      <PortalAuthModal
+        isOpen={authModalOpen}
+        initialMode={authModalMode}
+        needsFirstAdmin={portalDb.users.length === 0}
+        config={config}
+        onClose={() => setAuthModalOpen(false)}
+        onRegister={handleRegister}
+        onLogin={handleLogin}
+      />
+
+      {/* Interactive Live Room Preview Modal */}
+      {activeRoomSlug && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111111]/75"
+          role="dialog"
+          aria-modal="true"
+          aria-label="پیش‌نمایش اتاق جلسه"
+        >
+          <div className="w-full max-w-2xl nb-card bg-[#111111] text-white overflow-hidden">
+            <div className="px-5 py-3.5 bg-white text-[#111111] border-b-2 border-[#111111] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className="w-6 h-6 rounded border-2 border-[#111111] flex items-center justify-center text-xs font-black shrink-0"
+                  style={{ backgroundColor: palette.base, color: palette.textOnPrimary }}
+                  aria-hidden="true"
+                >
+                  {displayBrandName.slice(0, 1).toUpperCase()}
+                </span>
+                <div className="min-w-0">
+                  <div className="text-sm font-black truncate">{displayBrandName}</div>
+                  <div className="text-[11px] font-mono text-[#525252] truncate" dir="ltr">
+                    {activeRoomLink}
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleCopyActiveRoomLink}
+                  className="nb-btn bg-[#FFE600] text-[#111111] px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  {roomLinkCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{roomLinkCopied ? 'لینک کپی شد' : 'کپی لینک دعوت'}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="بستن اتاق"
+                  onClick={() => setActiveRoomSlug(null)}
+                  className="p-1.5 bg-[#FAF7F0] border-2 border-[#111111] rounded-md text-[#111111] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-6 space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="rounded-lg border-2 border-white/25 bg-[#1D1D1D] p-6 flex flex-col items-center justify-center min-h-[180px] text-center">
+                  <div
+                    className="w-14 h-14 rounded-md border-2 border-[#111111] flex items-center justify-center text-lg font-black mb-3"
+                    style={{ backgroundColor: roomCamOff ? '#525252' : '#FFE600', color: '#111111' }}
+                  >
+                    {(currentUser?.fullName ?? 'شما').slice(0, 1).toUpperCase()}
+                  </div>
+                  <div className="text-sm font-extrabold text-white">
+                    {currentUser?.fullName ?? 'شما (میزبان جلسه)'}
+                  </div>
+                  <div className="text-xs text-neutral-400 mt-1">
+                    {roomCamOff ? 'دوربین خاموش است' : 'دوربین فعال — کیفیت HD محلی'}
+                  </div>
+                </div>
+
+                <div className="rounded-lg border-2 border-white/25 bg-[#1D1D1D] p-6 flex flex-col items-center justify-center min-h-[180px] text-center">
+                  <div className="w-14 h-14 rounded-md border-2 border-[#111111] bg-[#A7F3D0] text-[#111111] flex items-center justify-center text-lg font-black mb-3">
+                    {roomScreenShare ? '🖥️' : 'S'}
+                  </div>
+                  <div className="text-sm font-extrabold text-white">
+                    {roomScreenShare ? 'در حال اشتراک‌گذاری صفحه نمایش' : 'منتظر پیوستن شرکت‌کنندگان'}
+                  </div>
+                  <div className="text-xs text-neutral-400 mt-1 font-mono" dir="ltr">
+                    /{activeRoomSlug}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setRoomMicMuted((v) => !v)}
+                  className={`px-4 py-2.5 text-xs font-extrabold rounded-md border-2 border-[#111111] inline-flex items-center gap-2 cursor-pointer ${
+                    roomMicMuted ? 'bg-[#FECACA] text-[#111111]' : 'bg-white text-[#111111]'
+                  }`}
+                >
+                  {roomMicMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                  <span>{roomMicMuted ? 'میکروفون قطع' : 'میکروفون روشن'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setRoomCamOff((v) => !v)}
+                  className={`px-4 py-2.5 text-xs font-extrabold rounded-md border-2 border-[#111111] inline-flex items-center gap-2 cursor-pointer ${
+                    roomCamOff ? 'bg-[#FECACA] text-[#111111]' : 'bg-white text-[#111111]'
+                  }`}
+                >
+                  {roomCamOff ? <VideoOff className="w-4 h-4" /> : <Video className="w-4 h-4" />}
+                  <span>{roomCamOff ? 'دوربین خاموش' : 'دوربین روشن'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setRoomScreenShare((v) => !v)}
+                  className={`px-4 py-2.5 text-xs font-extrabold rounded-md border-2 border-[#111111] inline-flex items-center gap-2 cursor-pointer ${
+                    roomScreenShare ? 'bg-[#A7F3D0] text-[#111111]' : 'bg-white text-[#111111]'
+                  }`}
+                >
+                  <MonitorUp className="w-4 h-4" />
+                  <span>{roomScreenShare ? 'توقف اشتراک صفحه' : 'اشتراک صفحه'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setActiveRoomSlug(null)}
+                  className="px-4 py-2.5 text-xs font-extrabold rounded-md border-2 border-[#111111] bg-[#EF4444] text-white inline-flex items-center gap-2 cursor-pointer"
+                >
+                  <PhoneOff className="w-4 h-4" />
+                  <span>خروج از جلسه</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

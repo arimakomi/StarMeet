@@ -109,6 +109,7 @@ copy_if_exists "uninstall.sh" 0755
 copy_if_exists "scripts/resize-logo.sh" 0755
 copy_if_exists "scripts/backup.sh" 0755
 copy_if_exists "scripts/ssl-setup.sh" 0755
+copy_if_exists "scripts/init-db.sh" 0755
 copy_if_exists "docker-compose.yml"
 copy_if_exists "nginx/starmeet-proxy.conf"
 copy_if_exists "assets/default-logo.svg"
@@ -116,6 +117,12 @@ copy_if_exists "README.md"
 copy_if_exists "LICENSE"
 copy_if_exists ".env.example"
 copy_if_exists "starmeet.env.example"
+
+# Sync Neo-Brutalism Local Portal & SQLite server files (preserving ./data/starmeet.db)
+mkdir -p "${INSTALL_DIR}/portal/public" "${INSTALL_DIR}/data"
+copy_if_exists "portal/Dockerfile"
+copy_if_exists "portal/server.js"
+copy_if_exists "portal/public/index.html"
 
 ln -sf "${INSTALL_DIR}/bin/starmeet" /usr/local/bin/starmeet
 chmod +x "${INSTALL_DIR}/bin/starmeet" /usr/local/bin/starmeet
@@ -153,9 +160,17 @@ if [[ -f "${ENV_FILE}" ]]; then
   ensure_env_key "STARMEET_LOGO_SOURCE" "\"https://raw.githubusercontent.com/arimakomi/starmeet/main/assets/default-logo.svg\""
   ensure_env_key "STARMEET_SSL_MODE" "\"self-signed\""
   ensure_env_key "ENABLE_LOBBY" "1"
+  ensure_env_key "PORTAL_PORT" "3080"
+  ensure_env_key "STARMEET_DB_PATH" "/data/starmeet.db"
 
   # shellcheck disable=SC1090
   source "${ENV_FILE}"
+
+  # 4b. Initialize / preserve local SQLite database storage
+  if [[ -x "${INSTALL_DIR}/scripts/init-db.sh" ]]; then
+    info "Initializing / verifying local SQLite database at ${INSTALL_DIR}/data/starmeet.db..."
+    STARMEET_DIR="${INSTALL_DIR}" bash "${INSTALL_DIR}/scripts/init-db.sh" init
+  fi
 
   # 5. Ensure favicon & watermark exist (for upgrades from older versions)
   if [[ ! -f "${INSTALL_DIR}/branding/assets/favicon.ico" || ! -f "${INSTALL_DIR}/branding/assets/watermark.png" ]]; then
@@ -172,14 +187,14 @@ if [[ -f "${ENV_FILE}" ]]; then
   STARMEET_DIR="${INSTALL_DIR}" bash "${INSTALL_DIR}/bin/starmeet" rebuild-branding
 fi
 
-# 7. Pull latest Jitsi Meet Docker images & recreate containers cleanly
+# 7. Pull latest Jitsi Meet Docker images & build/recreate local SQLite Portal + Jitsi containers cleanly
 if [[ "${SKIP_DOCKER}" != "1" ]]; then
   if command -v docker >/dev/null 2>&1; then
     info "Pulling latest Jitsi Meet Docker images..."
-    docker compose --project-directory "${INSTALL_DIR}" -f "${INSTALL_DIR}/docker-compose.yml" pull
-    info "Recreating containers with updated config and images..."
-    docker compose --project-directory "${INSTALL_DIR}" -f "${INSTALL_DIR}/docker-compose.yml" up -d --remove-orphans
-    ok "Jitsi Meet containers updated and running."
+    docker compose --project-directory "${INSTALL_DIR}" -f "${INSTALL_DIR}/docker-compose.yml" pull --ignore-buildable || docker compose --project-directory "${INSTALL_DIR}" -f "${INSTALL_DIR}/docker-compose.yml" pull || true
+    info "Building local SQLite Portal & recreating containers..."
+    docker compose --project-directory "${INSTALL_DIR}" -f "${INSTALL_DIR}/docker-compose.yml" up -d --build --remove-orphans
+    ok "StarMeet Portal (SQLite) & Jitsi Meet containers updated and running."
   else
     warn "Docker not found; skipped container image pull."
   fi
@@ -192,7 +207,9 @@ printf "${C_GREEN}${C_BOLD}  StarMeet Updated Successfully! (${COMMIT_SHA})${C_R
 printf "${C_GREEN}================================================================${C_RESET}\n"
 if [[ -n "${PUBLIC_URL:-}" ]]; then
   printf "  Meet URL:      ${C_BOLD}%s${C_RESET}\n" "${PUBLIC_URL}"
+  printf "  Portal Panel:  ${C_BOLD}http://%s:%s${C_RESET}  (Neo-Brutalism Auth & Panel)\n" "${DOCKER_HOST_ADDRESS:-localhost}" "${PORTAL_PORT:-3080}"
   printf "  Admin Panel:   ${C_BOLD}%s${C_RESET}\n" "${PUBLIC_URL%/}/admin/"
+  printf "  Local DB:      ${INSTALL_DIR}/data/starmeet.db (SQLite)\n"
 fi
 printf "  Control Menu:  run ${C_BOLD}starmeet${C_RESET} in terminal\n"
 printf "${C_GREEN}================================================================${C_RESET}\n\n"

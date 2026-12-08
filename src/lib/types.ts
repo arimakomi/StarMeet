@@ -29,6 +29,7 @@ export interface StarMeetConfig {
   httpPort: number;
   httpsPort: number;
   jvbPort: number;
+  portalPort: number;
   sslMode: SslMode;
   adminEmail: string;
   timezone: string;
@@ -42,8 +43,74 @@ export interface ValidationErrors {
   httpPort?: string;
   httpsPort?: string;
   jvbPort?: string;
+  portalPort?: string;
   logoUrl?: string;
   adminEmail?: string;
+}
+
+export type PortalUserRole = 'admin' | 'moderator' | 'member';
+
+export interface PortalUser {
+  id: string;
+  fullName: string;
+  email: string;
+  role: PortalUserRole;
+  active: boolean;
+  passwordSalt: string;
+  passwordHash: string;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface PortalRoom {
+  id: string;
+  slug: string;
+  title: string;
+  ownerId: string;
+  ownerName: string;
+  lobbyEnabled: boolean;
+  hasPasscode: boolean;
+  passcodeHint: string;
+  maxParticipants: number;
+  isPermanent: boolean;
+  sessionsCount: number;
+  createdAt: string;
+}
+
+export type MeetingStatus = 'scheduled' | 'live' | 'completed';
+
+export interface PortalMeeting {
+  id: string;
+  title: string;
+  roomSlug: string;
+  date: string;
+  time: string;
+  durationMinutes: number;
+  hostName: string;
+  ownerId: string;
+  notes: string;
+  status: MeetingStatus;
+  createdAt: string;
+}
+
+export interface PortalActivityLog {
+  id: string;
+  actor: string;
+  action: string;
+  detail: string;
+  category: 'auth' | 'room' | 'meeting' | 'user' | 'db' | 'settings';
+  createdAt: string;
+}
+
+export interface LocalPortalDbState {
+  schemaVersion: number;
+  engine: 'SQLite (Local)';
+  dbPath: string;
+  users: PortalUser[];
+  rooms: PortalRoom[];
+  meetings: PortalMeeting[];
+  logs: PortalActivityLog[];
+  lastBackupAt: string | null;
 }
 
 export interface RepoFile {
@@ -163,6 +230,7 @@ export const DEFAULT_CONFIG: StarMeetConfig = {
   httpPort: 8080,
   httpsPort: 8443,
   jvbPort: 10000,
+  portalPort: 3080,
   sslMode: 'self-signed',
   adminEmail: 'admin@example.com',
   timezone: 'Asia/Tehran',

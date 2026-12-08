@@ -20,6 +20,7 @@ DEFAULT_DOMAIN='meet.example.com'
 DEFAULT_HTTP_PORT='8080'
 DEFAULT_HTTPS_PORT='8443'
 DEFAULT_JVB_PORT='10000'
+DEFAULT_PORTAL_PORT='3080'
 DEFAULT_SSL_MODE='self-signed'
 DEFAULT_ADMIN_EMAIL='admin@example.com'
 DEFAULT_TZ='Asia/Tehran'
@@ -166,6 +167,7 @@ collect_configuration() {
 
   while true; do
     prompt_value "10) JVB Media UDP Port (پورت مدیا UDP)" "${DEFAULT_JVB_PORT}" JVB_PORT
+    PORTAL_PORT="${DEFAULT_PORTAL_PORT}"
     validate_port "${JVB_PORT}" && break
     warn "Invalid UDP port."
   done
@@ -225,6 +227,8 @@ STARMEET_SSL_MODE="${SSL_MODE}"
 HTTP_PORT=${HTTP_PORT}
 HTTPS_PORT=${HTTPS_PORT}
 JVB_PORT=${JVB_PORT}
+PORTAL_PORT=${PORTAL_PORT:-${DEFAULT_PORTAL_PORT}}
+STARMEET_DB_PATH=/data/starmeet.db
 TZ=${DEFAULT_TZ}
 PUBLIC_URL=${public_url}
 DOCKER_HOST_ADDRESS=${PUBLIC_DOMAIN}
@@ -444,6 +448,7 @@ configure_firewall_and_backup() {
     ufw allow "${HTTP_PORT}/tcp" comment "StarMeet HTTP" >/dev/null || true
     ufw allow "${HTTPS_PORT}/tcp" comment "StarMeet HTTPS" >/dev/null || true
     ufw allow "${JVB_PORT}/udp" comment "StarMeet JVB Media" >/dev/null || true
+    ufw allow "${PORTAL_PORT:-${DEFAULT_PORTAL_PORT}}/tcp" comment "StarMeet Local Portal" >/dev/null || true
     ok "Firewall ports opened."
   fi
 
@@ -459,10 +464,18 @@ install_cli_and_start() {
   ln -sf "${INSTALL_DIR}/bin/starmeet" "${BIN_PATH}"
   chmod +x "${BIN_PATH}"
 
-  info "Starting StarMeet Jitsi Meet containers..."
+  info "Initializing local SQLite database storage..."
+  if [[ -f "${INSTALL_DIR}/scripts/init-db.sh" ]]; then
+    chmod +x "${INSTALL_DIR}/scripts/init-db.sh"
+    STARMEET_DIR="${INSTALL_DIR}" bash "${INSTALL_DIR}/scripts/init-db.sh" init
+  else
+    mkdir -p "${INSTALL_DIR}/data"
+  fi
+
+  info "Building Neo-Brutalism local portal & starting Jitsi Meet containers..."
   cd "${INSTALL_DIR}"
   docker compose pull --quiet || true
-  docker compose up -d
+  docker compose up -d --build
 
   if [[ "${ENABLE_AUTH_YN,,}" == "y" ]]; then
     printf "\n"
@@ -489,7 +502,9 @@ install_cli_and_start() {
   printf "\n${C_GREEN}${C_BOLD}============================================================${C_RESET}\n"
   printf "${C_GREEN}${C_BOLD}  ${APP_NAME} is now live!${C_RESET}\n"
   printf "  Meet URL:     ${final_url}\n"
+  printf "  Portal Panel: http://${PUBLIC_DOMAIN}:${PORTAL_PORT:-${DEFAULT_PORTAL_PORT}}  (Signup, Login & Full Panel)\n"
   printf "  Admin Panel:  ${final_url}/admin/\n"
+  printf "  Local DB:     ${INSTALL_DIR}/data/starmeet.db (SQLite)\n"
   printf "  HTTP URL:     http://${PUBLIC_DOMAIN}:${HTTP_PORT}\n"
   printf "  Media UDP:    ${PUBLIC_DOMAIN}:${JVB_PORT}/udp\n"
   printf "  CLI Menu:     Run 'starmeet' anytime for full management menu\n"

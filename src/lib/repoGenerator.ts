@@ -1,4 +1,5 @@
 import { deriveBrandPalette, normalizeHex } from './colorUtils';
+import { generatePortalRepoFiles } from './portalGenerator';
 import type { RepoFile, StarMeetConfig, ValidationErrors } from './types';
 
 export function sanitizeShellSingleQuote(value: string): string {
@@ -151,6 +152,7 @@ DEFAULT_DOMAIN='${defaultDomain}'
 DEFAULT_HTTP_PORT='${config.httpPort}'
 DEFAULT_HTTPS_PORT='${config.httpsPort}'
 DEFAULT_JVB_PORT='${config.jvbPort}'
+DEFAULT_PORTAL_PORT='${config.portalPort || 3080}'
 DEFAULT_SSL_MODE='${config.sslMode}'
 DEFAULT_ADMIN_EMAIL='${defaultEmail}'
 DEFAULT_TZ='${sanitizeShellSingleQuote(config.timezone)}'
@@ -297,6 +299,7 @@ collect_configuration() {
 
   while true; do
     prompt_value "10) JVB Media UDP Port (پورت مدیا UDP)" "\${DEFAULT_JVB_PORT}" JVB_PORT
+    PORTAL_PORT="\${DEFAULT_PORTAL_PORT}"
     validate_port "\${JVB_PORT}" && break
     warn "Invalid UDP port."
   done
@@ -356,6 +359,8 @@ STARMEET_SSL_MODE="\${SSL_MODE}"
 HTTP_PORT=\${HTTP_PORT}
 HTTPS_PORT=\${HTTPS_PORT}
 JVB_PORT=\${JVB_PORT}
+PORTAL_PORT=\${PORTAL_PORT:-\${DEFAULT_PORTAL_PORT}}
+STARMEET_DB_PATH=/data/starmeet.db
 TZ=\${DEFAULT_TZ}
 PUBLIC_URL=\${public_url}
 DOCKER_HOST_ADDRESS=\${PUBLIC_DOMAIN}
@@ -575,6 +580,7 @@ configure_firewall_and_backup() {
     ufw allow "\${HTTP_PORT}/tcp" comment "StarMeet HTTP" >/dev/null || true
     ufw allow "\${HTTPS_PORT}/tcp" comment "StarMeet HTTPS" >/dev/null || true
     ufw allow "\${JVB_PORT}/udp" comment "StarMeet JVB Media" >/dev/null || true
+    ufw allow "\${PORTAL_PORT:-\${DEFAULT_PORTAL_PORT}}/tcp" comment "StarMeet Local Portal" >/dev/null || true
     ok "Firewall ports opened."
   fi
 
@@ -590,10 +596,18 @@ install_cli_and_start() {
   ln -sf "\${INSTALL_DIR}/bin/starmeet" "\${BIN_PATH}"
   chmod +x "\${BIN_PATH}"
 
-  info "Starting StarMeet Jitsi Meet containers..."
+  info "Initializing local SQLite database storage..."
+  if [[ -f "\${INSTALL_DIR}/scripts/init-db.sh" ]]; then
+    chmod +x "\${INSTALL_DIR}/scripts/init-db.sh"
+    STARMEET_DIR="\${INSTALL_DIR}" bash "\${INSTALL_DIR}/scripts/init-db.sh" init
+  else
+    mkdir -p "\${INSTALL_DIR}/data"
+  fi
+
+  info "Building Neo-Brutalism local portal & starting Jitsi Meet containers..."
   cd "\${INSTALL_DIR}"
   docker compose pull --quiet || true
-  docker compose up -d
+  docker compose up -d --build
 
   if [[ "\${ENABLE_AUTH_YN,,}" == "y" ]]; then
     printf "\\n"
@@ -620,7 +634,9 @@ install_cli_and_start() {
   printf "\\n\${C_GREEN}\${C_BOLD}============================================================\${C_RESET}\\n"
   printf "\${C_GREEN}\${C_BOLD}  \${APP_NAME} is now live!\${C_RESET}\\n"
   printf "  Meet URL:     \${final_url}\\n"
+  printf "  Portal Panel: http://\${PUBLIC_DOMAIN}:\${PORTAL_PORT:-\${DEFAULT_PORTAL_PORT}}  (Signup, Login & Full Panel)\\n"
   printf "  Admin Panel:  \${final_url}/admin/\\n"
+  printf "  Local DB:     \${INSTALL_DIR}/data/starmeet.db (SQLite)\\n"
   printf "  HTTP URL:     http://\${PUBLIC_DOMAIN}:\${HTTP_PORT}\\n"
   printf "  Media UDP:    \${PUBLIC_DOMAIN}:\${JVB_PORT}/udp\\n"
   printf "  CLI Menu:     Run 'starmeet' anytime for full management menu\\n"
@@ -726,7 +742,9 @@ print_links_banner() {
   printf "\${C_CYAN}================================================================\${C_RESET}\\n"
   printf "  Status:        \${C_GREEN}%s\${C_RESET}\\n" "\${state}"
   printf "  Meet URL:      \${C_BOLD}%s\${C_RESET}\\n" "\${PUBLIC_URL}"
+  printf "  Portal Panel:  \${C_BOLD}http://%s:%s\${C_RESET}  (Neo-Brutalism Auth & Panel)\\n" "\${DOCKER_HOST_ADDRESS}" "\${PORTAL_PORT:-3080}"
   printf "  Admin Panel:   \${C_BOLD}%s\${C_RESET}\\n" "\${admin_url}"
+  printf "  Local DB:      %s/data/starmeet.db (SQLite)\\n" "\${INSTALL_DIR}"
   printf "  HTTP Link:     %s\\n" "\${http_url}"
   printf "  Media UDP:     %s:%s/udp\\n" "\${DOCKER_HOST_ADDRESS}" "\${JVB_PORT}"
   printf "  Brand Color:   %s | Theme: %s | Lang: %s\\n" "\${STARMEET_PRIMARY_COLOR:-#2563EB}" "\${STARMEET_THEME_MODE:-dark}" "\${STARMEET_DEFAULT_LANG:-fa}"
@@ -1283,6 +1301,15 @@ cmd_rebuild_branding() {
   ok "Branding files regenerated from \${ENV_FILE}."
 }
 
+cmd_db() {
+  local action="\${1:-status}"
+  if [[ -f "\${INSTALL_DIR}/scripts/init-db.sh" ]]; then
+    STARMEET_DIR="\${INSTALL_DIR}" bash "\${INSTALL_DIR}/scripts/init-db.sh" "\${action}"
+  else
+    err "Database helper script not found at \${INSTALL_DIR}/scripts/init-db.sh. Run 'starmeet update' first."
+  fi
+}
+
 cmd_update() {
   local raw_updater="https://raw.githubusercontent.com/\${REPO_SLUG}/\${REPO_BRANCH}/update.sh"
   local tmp_updater
@@ -1382,6 +1409,7 @@ main() {
     ssl)              cmd_ssl "$@" ;;
     doctor)           cmd_doctor "$@" ;;
     update)           cmd_update "$@" ;;
+    db)               cmd_db "$@" ;;
     rebuild-branding) cmd_rebuild_branding ;;
     uninstall)        cmd_uninstall "$@" ;;
     help|-h|--help)   cmd_help ;;
@@ -1667,6 +1695,26 @@ services:
       - prosody
     networks:
       meet.jitsi:
+
+  portal:
+    build:
+      context: ./portal
+      dockerfile: Dockerfile
+    restart: \${RESTART_POLICY:-unless-stopped}
+    ports:
+      - "\${PORTAL_PORT:-${config.portalPort || 3080}}:3080"
+    volumes:
+      - ./data:/data
+    environment:
+      - PORTAL_PORT=3080
+      - STARMEET_DB_PATH=/data/starmeet.db
+      - STARMEET_APP_NAME=\${STARMEET_APP_NAME:-${sanitizeEnvValue(config.appName)}}
+      - STARMEET_SUBTITLE=\${STARMEET_SUBTITLE:-${sanitizeEnvValue(config.welcomeSubtitle)}}
+      - STARMEET_PRIMARY_COLOR=\${STARMEET_PRIMARY_COLOR:-${deriveBrandPalette(config.primaryColor).base}}
+      - PUBLIC_URL=\${PUBLIC_URL}
+      - TZ=\${TZ:-${config.timezone}}
+    networks:
+      meet.jitsi:
 ${jibriBlock}
 networks:
   meet.jitsi:
@@ -1697,6 +1745,8 @@ STARMEET_SSL_MODE="${config.sslMode}"
 HTTP_PORT=${config.httpPort}
 HTTPS_PORT=${config.httpsPort}
 JVB_PORT=${config.jvbPort}
+PORTAL_PORT=${config.portalPort || 3080}
+STARMEET_DB_PATH=/data/starmeet.db
 PUBLIC_URL=${getPublicMeetUrl(config)}
 DOCKER_HOST_ADDRESS=${sanitizeEnvValue(config.domain)}
 TZ=${sanitizeEnvValue(config.timezone)}
@@ -2094,6 +2144,7 @@ copy_if_exists "uninstall.sh" 0755
 copy_if_exists "scripts/resize-logo.sh" 0755
 copy_if_exists "scripts/backup.sh" 0755
 copy_if_exists "scripts/ssl-setup.sh" 0755
+copy_if_exists "scripts/init-db.sh" 0755
 copy_if_exists "docker-compose.yml"
 copy_if_exists "nginx/starmeet-proxy.conf"
 copy_if_exists "assets/default-logo.svg"
@@ -2101,6 +2152,12 @@ copy_if_exists "README.md"
 copy_if_exists "LICENSE"
 copy_if_exists ".env.example"
 copy_if_exists "starmeet.env.example"
+
+# Sync Neo-Brutalism Local Portal & SQLite server files (preserving ./data/starmeet.db)
+mkdir -p "\${INSTALL_DIR}/portal/public" "\${INSTALL_DIR}/data"
+copy_if_exists "portal/Dockerfile"
+copy_if_exists "portal/server.js"
+copy_if_exists "portal/public/index.html"
 
 ln -sf "\${INSTALL_DIR}/bin/starmeet" /usr/local/bin/starmeet
 chmod +x "\${INSTALL_DIR}/bin/starmeet" /usr/local/bin/starmeet
@@ -2138,9 +2195,17 @@ if [[ -f "\${ENV_FILE}" ]]; then
   ensure_env_key "STARMEET_LOGO_SOURCE" "\\"${sanitizeEnvValue(config.logoUrl)}\\""
   ensure_env_key "STARMEET_SSL_MODE" "\\"${config.sslMode}\\""
   ensure_env_key "ENABLE_LOBBY" "${config.features.enableLobby ? 1 : 0}"
+  ensure_env_key "PORTAL_PORT" "${config.portalPort || 3080}"
+  ensure_env_key "STARMEET_DB_PATH" "/data/starmeet.db"
 
   # shellcheck disable=SC1090
   source "\${ENV_FILE}"
+
+  # 4b. Initialize / preserve local SQLite database storage
+  if [[ -x "\${INSTALL_DIR}/scripts/init-db.sh" ]]; then
+    info "Initializing / verifying local SQLite database at \${INSTALL_DIR}/data/starmeet.db..."
+    STARMEET_DIR="\${INSTALL_DIR}" bash "\${INSTALL_DIR}/scripts/init-db.sh" init
+  fi
 
   # 5. Ensure favicon & watermark exist (for upgrades from older versions)
   if [[ ! -f "\${INSTALL_DIR}/branding/assets/favicon.ico" || ! -f "\${INSTALL_DIR}/branding/assets/watermark.png" ]]; then
@@ -2157,14 +2222,14 @@ if [[ -f "\${ENV_FILE}" ]]; then
   STARMEET_DIR="\${INSTALL_DIR}" bash "\${INSTALL_DIR}/bin/starmeet" rebuild-branding
 fi
 
-# 7. Pull latest Jitsi Meet Docker images & recreate containers cleanly
+# 7. Pull latest Jitsi Meet Docker images & build/recreate local SQLite Portal + Jitsi containers cleanly
 if [[ "\${SKIP_DOCKER}" != "1" ]]; then
   if command -v docker >/dev/null 2>&1; then
     info "Pulling latest Jitsi Meet Docker images..."
-    docker compose --project-directory "\${INSTALL_DIR}" -f "\${INSTALL_DIR}/docker-compose.yml" pull
-    info "Recreating containers with updated config and images..."
-    docker compose --project-directory "\${INSTALL_DIR}" -f "\${INSTALL_DIR}/docker-compose.yml" up -d --remove-orphans
-    ok "Jitsi Meet containers updated and running."
+    docker compose --project-directory "\${INSTALL_DIR}" -f "\${INSTALL_DIR}/docker-compose.yml" pull --ignore-buildable || docker compose --project-directory "\${INSTALL_DIR}" -f "\${INSTALL_DIR}/docker-compose.yml" pull || true
+    info "Building local SQLite Portal & recreating containers..."
+    docker compose --project-directory "\${INSTALL_DIR}" -f "\${INSTALL_DIR}/docker-compose.yml" up -d --build --remove-orphans
+    ok "StarMeet Portal (SQLite) & Jitsi Meet containers updated and running."
   else
     warn "Docker not found; skipped container image pull."
   fi
@@ -2177,7 +2242,9 @@ printf "\${C_GREEN}\${C_BOLD}  StarMeet Updated Successfully! (\${COMMIT_SHA})\$
 printf "\${C_GREEN}================================================================\${C_RESET}\\n"
 if [[ -n "\${PUBLIC_URL:-}" ]]; then
   printf "  Meet URL:      \${C_BOLD}%s\${C_RESET}\\n" "\${PUBLIC_URL}"
+  printf "  Portal Panel:  \${C_BOLD}http://%s:%s\${C_RESET}  (Neo-Brutalism Auth & Panel)\\n" "\${DOCKER_HOST_ADDRESS:-localhost}" "\${PORTAL_PORT:-3080}"
   printf "  Admin Panel:   \${C_BOLD}%s\${C_RESET}\\n" "\${PUBLIC_URL%/}/admin/"
+  printf "  Local DB:      \${INSTALL_DIR}/data/starmeet.db (SQLite)\\n"
 fi
 printf "  Control Menu:  run \${C_BOLD}starmeet\${C_RESET} in terminal\\n"
 printf "\${C_GREEN}================================================================\${C_RESET}\\n\\n"
@@ -2258,11 +2325,13 @@ function generateReadme(config: StarMeetConfig): string {
 <a id="features"></a>
 ## ویژگی‌ها و امکانات
 
-- **نصب کاملاً تعاملی و بدون دردسر:** نصب خودکار پیش‌نیازها، Docker Compose، تولید رمزهای امنیتی و اجرای کل استک Jitsi تنها با یک دستور.
+- **صفحه اصلی مدرن Neo-Brutalism و پنل مدیریت کامل:** شامل صفحه فرود جدید با ساخت فوری اتاق، سیستم ثبت‌نام و ورود محلی (اولین کاربر به‌صورت خودکار Admin می‌شود)، مدیریت اتاق‌ها، زمان‌بندی جلسات، مدیریت کاربران و گزارش فعالیت‌ها روی پورت \`${config.portalPort}\`.
+- **دیتابیس ۱۰۰٪ محلی SQLite با نصب و آپدیت خودکار:** دیتابیس محلی (\`./data/starmeet.db\`) بدون نیاز به سرور ابری یا سرویس خارجی، هم در نصب تازه (\`install.sh\`) و هم هنگام ارتقای نسخه‌های قبلی (\`update.sh\`) به‌صورت خودکار نصب و راه‌اندازی می‌شود.
+- **نصب کاملاً تعاملی و بدون دردسر:** نصب خودکار پیش‌نیازها، Docker Compose، تولید رمزهای امنیتی و اجرای کل استک Jitsi + پورتال تنها با یک دستور.
 - **برندینگ اختصاصی در حین نصب:** دریافت **نام میت**، **متن خوش‌آمدگویی**، **آدرس یا فایل لوگو** و **رنگ اصلی برند** (تم تیره یا روشن) همراه با حذف واترمارک پیش‌فرض Jitsi.
 - **تنظیم خودکار ابعاد لوگو:** برش خودکار حاشیه‌های اضافی لوگو و تولید خودکار ۶ سایز استاندارد (واترمارک داخل جلسه، Favicon، آیکون iOS/PWA و کارت اشتراک‌گذاری لینک).
-- **اجرا روی پورت دلخواه:** بالا آوردن سرویس روی پورت‌های سفارشی (پیش‌فرض \`${config.httpPort}\` و \`${config.httpsPort}\` و UDP \`${config.jvbPort}\`) بدون تداخل با سایت‌ها یا سرویس‌های موجود روی پورت ۸۰ و ۴۴۳.
-- **ابزار خط فرمان کامل (\`starmeet\` CLI):** خاموش و روشن کردن سرویس، مشاهده وضعیت و لاگ‌ها، تغییر پورت، تغییر برندینگ بدون نصب مجدد، مدیریت کاربران میزبان، بکاپ‌گیری، SSL و عیب‌یابی.
+- **اجرا روی پورت دلخواه:** بالا آوردن سرویس روی پورت‌های سفارشی (پیش‌فرض \`${config.httpPort}\`، \`${config.httpsPort}\`، پورتال \`${config.portalPort}\` و UDP \`${config.jvbPort}\`) بدون تداخل با سایت‌ها یا سرویس‌های موجود.
+- **ابزار خط فرمان کامل (\`starmeet\` CLI):** خاموش و روشن کردن سرویس، مدیریت دیتابیس محلی (\`starmeet db\`)، تغییر پورت و برندینگ بدون نصب مجدد، مدیریت کاربران میزبان، بکاپ‌گیری، SSL و عیب‌یابی.
 - **امنیت و قابلیت‌های مکمل آماده:** احراز هویت میزبان (Prosody Auth)، اتاق انتظار (Lobby)، پیکربندی خودکار فایروال UFW، پشتیبانی کامل زبان فارسی (RTL + فونت Vazirmatn) و بکاپ زمان‌بندی‌شده روزانه.
 
 ---
@@ -2329,8 +2398,10 @@ sudo bash install.sh
 </div>
 
 \`\`\`text
-Meet URL:    ${getPublicMeetUrl(config)}
-Admin Panel: ${getPublicMeetUrl(config)}/admin/
+Meet URL:     ${getPublicMeetUrl(config)}
+Portal Panel: http://${config.domain}:${config.portalPort}
+Admin Panel:  ${getPublicMeetUrl(config)}/admin/
+Local DB:     /opt/starmeet/data/starmeet.db (SQLite)
 \`\`\`
 
 <div dir="rtl">
@@ -2401,10 +2472,12 @@ starmeet user del ali
 
 | دستور | توضیح |
 | :--- | :--- |
-| \`starmeet backup\` | تهیه فایل پشتیبان فشرده (\`.tar.gz\`) از تنظیمات، لوگوها و کاربران |
+| \`starmeet db status\` | نمایش وضعیت، حجم و جداول دیتابیس محلی SQLite (\`/opt/starmeet/data/starmeet.db\`) |
+| \`starmeet db backup\` | تهیه نسخه پشتیبان فوری از فایل دیتابیس محلی SQLite |
+| \`starmeet backup\` | تهیه فایل پشتیبان فشرده (\`.tar.gz\`) از تنظیمات، دیتابیس، لوگوها و کاربران |
 | \`starmeet restore <backup.tar.gz>\` | بازیابی سریع تنظیمات و برندینگ از فایل پشتیبان |
 | \`starmeet doctor\` | عیب‌یابی خودکار Docker، ImageMagick، پورت‌ها، دیسک و فایل‌های لوگو |
-| \`starmeet update\` | دریافت آخرین نسخه **StarMeet از گیت‌هاب** + آپدیت ایمیج‌های **داکر Jitsi** |
+| \`starmeet update\` | دریافت آخرین نسخه **StarMeet از گیت‌هاب** + نصب/مهاجرت **دیتابیس محلی SQLite** + آپدیت داکر |
 | \`starmeet uninstall\` | حذف کامل سرویس و کانتینرها (با پیشنهاد تهیه بکاپ نهایی پیش از حذف) |
 
 ---
@@ -2566,9 +2639,10 @@ export function generateRepositoryFiles(config: StarMeetConfig): RepoFile[] {
     {
       path: 'docker-compose.yml',
       language: 'yaml',
-      description: 'استک کامل Docker شامل web، prosody، jicofo، jvb و پورت‌های سفارشی',
+      description: 'استک کامل Docker شامل web، prosody، jicofo، jvb و پورتال محلی Neo-Brutalism + SQLite',
       content: generateDockerCompose(config),
     },
+    ...generatePortalRepoFiles(config),
     {
       path: '.env.example',
       language: 'env',

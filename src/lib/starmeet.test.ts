@@ -183,7 +183,8 @@ test('CLI simulator opens full interactive menu, shows Admin Panel links, and su
   // Update from GitHub + Jitsi Docker via both starmeet update and standalone update.sh
   const updateRes = executeCliCommand(cli, 'starmeet update', DEFAULT_CONFIG).nextState;
   assert.ok(updateRes.history.some((l) => l.text.includes('GitHub')));
-  assert.ok(updateRes.history.some((l) => l.text.includes('Jitsi Meet Docker images')));
+  assert.ok(updateRes.history.some((l) => l.text.includes('Jitsi Meet')));
+  assert.ok(updateRes.history.some((l) => l.text.includes('SQLite')));
 
   const legacyUpdateRes = executeCliCommand(
     updateRes,
@@ -245,4 +246,131 @@ test('markdownParser safely parses generated README hero, tables, code fences, a
   assert.ok(blocks.some((b) => b.type === 'code' && b.code.includes('install.sh')));
   assert.ok(blocks.some((b) => b.type === 'heading' && b.anchorId === 'quick-install'));
 });
+
+test('localPortalDb registers first user as Admin with salted hash, verifies login, and enforces CRUD & role guards', async () => {
+  const {
+    createInitialLocalPortalDb,
+    registerLocalUser,
+    loginLocalUser,
+    createLocalRoom,
+    deleteLocalRoom,
+    createLocalMeeting,
+    updateUserRoleOrStatus,
+    deleteLocalUser,
+    recordLocalDbBackup,
+  } = await import('./localPortalDb');
+
+  let db = createInitialLocalPortalDb();
+  assert.equal(db.users.length, 0);
+
+  // First user automatically claims Admin role and password is never stored in plaintext
+  const adminReg = await registerLocalUser(db, {
+    fullName: 'آرتین رضایی',
+    email: 'artin@starly.me',
+    password: 'StrongPassword123',
+  });
+  assert.equal(adminReg.ok, true);
+  assert.equal(adminReg.user?.role, 'admin');
+  assert.ok(adminReg.sessionToken);
+  db = adminReg.db;
+
+  const storedAdmin = db.users[0];
+  assert.notEqual(storedAdmin.passwordHash, 'StrongPassword123');
+  assert.ok(storedAdmin.passwordSalt.length >= 16);
+
+  // Second user registers as member
+  const memberReg = await registerLocalUser(db, {
+    fullName: 'سارا محمدی',
+    email: 'sara@starly.me',
+    password: 'MemberPass99',
+  });
+  assert.equal(memberReg.ok, true);
+  assert.equal(memberReg.user?.role, 'member');
+  db = memberReg.db;
+
+  // Login rejects wrong password and succeeds with valid password
+  const badLogin = await loginLocalUser(db, { email: 'artin@starly.me', password: 'WrongPassword' });
+  assert.equal(badLogin.ok, false);
+
+  const goodLogin = await loginLocalUser(db, { email: 'artin@starly.me', password: 'StrongPassword123' });
+  assert.equal(goodLogin.ok, true);
+  assert.equal(goodLogin.user?.email, 'artin@starly.me');
+  db = goodLogin.db;
+
+  // Non-admin cannot promote or delete users
+  const deniedRole = updateUserRoleOrStatus(db, memberReg.user!, adminReg.user!.id, { role: 'member' });
+  assert.equal(deniedRole.ok, false);
+
+  // Admin cannot demote themselves as the sole active admin
+  const selfDemote = updateUserRoleOrStatus(db, adminReg.user!, adminReg.user!.id, { role: 'member' });
+  assert.equal(selfDemote.ok, false);
+
+  // Admin promotes member to moderator, creates & deletes room, creates meeting, records backup
+  const promoted = updateUserRoleOrStatus(db, adminReg.user!, memberReg.user!.id, { role: 'moderator' });
+  assert.equal(promoted.ok, true);
+  db = promoted.db;
+
+  const roomRes = createLocalRoom(db, adminReg.user!, {
+    title: 'اتاق طراحی',
+    slug: 'design-room',
+    lobbyEnabled: true,
+    hasPasscode: false,
+    maxParticipants: 40,
+    isPermanent: true,
+  });
+  assert.equal(roomRes.ok, true);
+  db = roomRes.db;
+  assert.ok(db.rooms.some((r) => r.slug === 'design-room'));
+
+  const meetRes = createLocalMeeting(db, adminReg.user!, {
+    title: 'مرور اسپرینت',
+    roomSlug: 'design-room',
+    date: '2026-12-08',
+    time: '15:00',
+    durationMinutes: 45,
+    notes: 'تست',
+  });
+  assert.equal(meetRes.ok, true);
+  db = meetRes.db;
+
+  db = deleteLocalRoom(db, adminReg.user!, roomRes.room!.id);
+  assert.equal(db.rooms.some((r) => r.slug === 'design-room'), false);
+
+  const delMember = deleteLocalUser(db, adminReg.user!, memberReg.user!.id);
+  assert.equal(delMember.ok, true);
+  db = recordLocalDbBackup(delMember.db, adminReg.user!.fullName);
+  assert.ok(db.lastBackupAt);
+});
+
+test('portalGenerator and repoGenerator bundle self-hosted SQLite portal into install.sh, update.sh, and docker-compose.yml', () => {
+  const files = generateRepositoryFiles(DEFAULT_CONFIG);
+  const byPath = new Map(files.map((f) => [f.path, f]));
+
+  const dockerfile = byPath.get('portal/Dockerfile');
+  const serverJs = byPath.get('portal/server.js');
+  const portalHtml = byPath.get('portal/public/index.html');
+  const initDbSh = byPath.get('scripts/init-db.sh');
+  const compose = byPath.get('docker-compose.yml');
+  const installSh = byPath.get('install.sh');
+  const updateSh = byPath.get('update.sh');
+  const cliBin = byPath.get('bin/starmeet');
+
+  assert.ok(dockerfile?.content.includes('node:22-alpine'));
+  assert.ok(serverJs?.content.includes("from 'node:sqlite'"));
+  assert.ok(serverJs?.content.includes('scryptSync'));
+  assert.ok(serverJs?.content.includes('BEGIN IMMEDIATE'));
+  assert.ok(portalHtml?.content.includes('nb-card'));
+  assert.ok(initDbSh?.executable);
+  assert.ok(compose?.content.includes('portal:'));
+  assert.ok(compose?.content.includes('./data:/data'));
+  assert.ok(installSh?.content.includes('scripts/init-db.sh'));
+  assert.ok(updateSh?.content.includes('scripts/init-db.sh'));
+  assert.ok(updateSh?.content.includes('PORTAL_PORT'));
+  assert.ok(cliBin?.content.includes('cmd_db'));
+
+  const cli = createInitialCliState(DEFAULT_CONFIG);
+  const dbStatus = executeCliCommand(cli, 'starmeet db status', DEFAULT_CONFIG).nextState;
+  assert.ok(dbStatus.history.some((l) => l.text.includes('SQLite')));
+});
+
 

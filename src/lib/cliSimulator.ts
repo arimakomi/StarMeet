@@ -21,6 +21,7 @@ export interface CliSimState {
   httpPort: number;
   httpsPort: number;
   jvbPort: number;
+  portalPort: number;
   domain: string;
   logoUrl: string;
   enableAuth: boolean;
@@ -52,10 +53,16 @@ export function getSimHttpUrl(state: Pick<CliSimState, 'domain' | 'httpPort'>): 
   return state.httpPort === 80 ? `http://${domain}` : `http://${domain}:${state.httpPort}`;
 }
 
+export function getSimPortalUrl(state: Pick<CliSimState, 'domain' | 'portalPort'>): string {
+  const domain = state.domain.trim() || 'meet.example.com';
+  return `http://${domain}:${state.portalPort}`;
+}
+
 function buildLinksBanner(state: CliSimState): CliOutputLine[] {
   const meetUrl = getSimPublicUrl(state);
   const adminUrl = getSimAdminUrl(state);
   const httpUrl = getSimHttpUrl(state);
+  const portalUrl = getSimPortalUrl(state);
   const statusTag = state.status === 'running' ? 'RUNNING' : 'STOPPED';
   const authLabel = state.enableAuth ? 'ON (Moderators only)' : 'OFF (Open)';
   const lobbyLabel = state.enableLobby ? 'ON' : 'OFF';
@@ -66,9 +73,11 @@ function buildLinksBanner(state: CliSimState): CliOutputLine[] {
     makeLine('info', `  ${state.appName} — Control Panel & Links  [${statusTag}]`),
     makeLine('info', `================================================================`),
     makeLine('success', `  Meet URL:       ${meetUrl}`),
+    makeLine('success', `  Portal Panel:   ${portalUrl}`),
     makeLine('success', `  Admin Panel:    ${adminUrl}`),
     makeLine('code', `  HTTP Link:      ${httpUrl}`),
     makeLine('code', `  Media UDP:      ${state.jvbPort}/udp`),
+    makeLine('code', `  Local DB:       /opt/starmeet/data/starmeet.db (SQLite)`),
     makeLine('code', `  Brand Color:    ${state.primaryColor}  | Theme: ${state.themeMode}  | Lang: ${state.defaultLanguage}`),
     makeLine('code', `  Subtitle:       ${state.welcomeSubtitle}`),
     makeLine('code', `  Security:       Auth=${authLabel}  | Lobby=${lobbyLabel}`),
@@ -111,6 +120,7 @@ export function createInitialCliState(config: StarMeetConfig): CliSimState {
     httpPort: config.httpPort,
     httpsPort: config.httpsPort,
     jvbPort: config.jvbPort,
+    portalPort: config.portalPort,
     domain: config.domain,
     logoUrl: config.logoUrl,
     enableAuth: config.features.enableAuth,
@@ -129,11 +139,12 @@ export function createInitialCliState(config: StarMeetConfig): CliSimState {
         'info',
         `StarMeet CLI Simulator ready — connected to ${config.repoOwner}/${config.repoName}`,
       ),
-      makeLine('success', `  Meet URL:    ${getSimPublicUrl(base)}`),
-      makeLine('success', `  Admin Panel: ${getSimAdminUrl(base)}`),
+      makeLine('success', `  Meet URL:     ${getSimPublicUrl(base)}`),
+      makeLine('success', `  Portal Panel: ${getSimPortalUrl(base)}`),
+      makeLine('success', `  Admin Panel:  ${getSimAdminUrl(base)}`),
       makeLine(
         'code',
-        `Type "starmeet" to open the full interactive menu, "starmeet links" for Admin/Meet URLs, or "starmeet edit name <title>".`,
+        `Type "starmeet" for the full menu, "starmeet db status" for local SQLite DB, or "starmeet update".`,
       ),
     ],
   };
@@ -150,6 +161,7 @@ export function syncCliStateWithConfig(prev: CliSimState, config: StarMeetConfig
     httpPort: config.httpPort,
     httpsPort: config.httpsPort,
     jvbPort: config.jvbPort,
+    portalPort: config.portalPort,
     domain: config.domain,
     logoUrl: config.logoUrl,
     enableAuth: config.features.enableAuth,
@@ -313,11 +325,14 @@ export function executeCliCommand(
       makeLine('code', `  4) Ports:           HTTP=${config.httpPort} | HTTPS=${config.httpsPort} | UDP=${config.jvbPort}`),
       makeLine('info', `[resize-logo] Trimming & generating 6 logo variants (watermark 240x80, favicon.ico, 180/192/512, og-preview)...`),
       makeLine('success', `[OK] Branding assets, title.html, head.html, admin.html & .env secrets generated.`),
-      makeLine('info', `[StarMeet] Opening UFW ports ${config.httpPort}/tcp, ${config.httpsPort}/tcp, ${config.jvbPort}/udp...`),
-      makeLine('info', `[StarMeet] Installing /usr/local/bin/starmeet CLI & starting containers...`),
+      makeLine('info', `[StarMeet] Initializing local SQLite database (/opt/starmeet/data/starmeet.db)...`),
+      makeLine('success', `[OK] Local SQLite database ready (tables: users, sessions, rooms, meetings, activity_logs, settings).`),
+      makeLine('info', `[StarMeet] Opening UFW ports ${config.httpPort}/tcp, ${config.httpsPort}/tcp, ${config.portalPort}/tcp, ${config.jvbPort}/udp...`),
+      makeLine('info', `[StarMeet] Installing /usr/local/bin/starmeet CLI & starting Jitsi + Local Portal containers...`),
       makeLine('success', `[OK] ${config.appName} installed successfully!`),
-      makeLine('success', `  Meet URL:    ${publicUrl}`),
-      makeLine('success', `  Admin Panel: ${adminUrl}`),
+      makeLine('success', `  Meet URL:     ${publicUrl}`),
+      makeLine('success', `  Portal Panel: http://${config.domain}:${config.portalPort}`),
+      makeLine('success', `  Admin Panel:  ${adminUrl}`),
       makeLine('info', `  Control Menu: run "starmeet" in terminal to open the full interactive menu.`),
     );
     next.status = 'running';
@@ -403,6 +418,7 @@ export function executeCliCommand(
       lines.push(
         ...buildLinksBanner(next),
         makeLine('code', `NAME                 STATUS                        PORTS`),
+        makeLine('code', `starmeet-portal-1    ${stateLabel.padEnd(29)} 0.0.0.0:${next.portalPort}->3080/tcp`),
         makeLine('code', `starmeet-web-1       ${stateLabel.padEnd(29)} 0.0.0.0:${next.httpPort}->80, ${next.httpsPort}->443`),
         makeLine('code', `starmeet-prosody-1   ${stateLabel.padEnd(29)} 5222/tcp, 5280/tcp`),
         makeLine('code', `starmeet-jicofo-1    ${stateLabel.padEnd(29)} internal`),
@@ -689,32 +705,62 @@ export function executeCliCommand(
       break;
     }
 
+    case 'db': {
+      const dbSub = (args[1] || 'status').toLowerCase();
+      if (dbSub === 'backup') {
+        const stamp = `20261207-2205${String(next.backups.length).padStart(2, '0')}`;
+        const dbFile = `starmeet-db-${stamp}.db`;
+        next.backups.unshift(dbFile);
+        lines.push(
+          makeLine('info', `[db] Backing up /opt/starmeet/data/starmeet.db...`),
+          makeLine('success', `[OK] Local SQLite DB backup saved -> /opt/starmeet/backups/${dbFile}`),
+        );
+      } else if (dbSub === 'init' || dbSub === 'migrate') {
+        lines.push(
+          makeLine('info', `[db] Running scripts/init-db.sh ${dbSub}...`),
+          makeLine('success', `[OK] SQLite schema verified at /opt/starmeet/data/starmeet.db (WAL mode enabled).`),
+        );
+      } else {
+        lines.push(
+          makeLine('info', `[db] Local SQLite Database Status`),
+          makeLine('code', `  Engine:       SQLite 3 (Node 22 built-in node:sqlite, 100% local)`),
+          makeLine('code', `  DB Path:      /opt/starmeet/data/starmeet.db`),
+          makeLine('code', `  Portal URL:   ${getSimPortalUrl(next)}`),
+          makeLine('code', `  Tables:       users, sessions, rooms, meetings, activity_logs, settings`),
+          makeLine('success', `[OK] Database mounted & healthy (0 external cloud dependencies).`),
+        );
+      }
+      break;
+    }
+
     case 'update': {
       const skipDocker = args.includes('--skip-docker');
       const repoFull = `${config.repoOwner}/${config.repoName}`;
       lines.push(
-        makeLine('info', `[update] Creating pre-update backup of .env & branding/assets...`),
+        makeLine('info', `[update] Creating pre-update backup of .env, data/starmeet.db & branding/assets...`),
         makeLine('info', `[update] Downloading latest StarMeet release from GitHub (${repoFull}@main)...`),
-        makeLine('success', `[OK] Fetched latest GitHub commit (git / tarball fallback) — preserved .env & custom logo assets.`),
-        makeLine('code', `  ✓ Updated bin/starmeet (/usr/local/bin/starmeet), update.sh, install.sh, scripts/* & docker-compose.yml`),
-        makeLine('code', `  ✓ Migrated any missing .env keys from older versions`),
+        makeLine('success', `[OK] Fetched latest GitHub commit (git / tarball fallback) — preserved .env, DB & logo assets.`),
+        makeLine('code', `  ✓ Updated bin/starmeet, update.sh, install.sh, portal/*, scripts/init-db.sh & docker-compose.yml`),
+        makeLine('code', `  ✓ Migrated missing .env keys (PORTAL_PORT=${next.portalPort}, STARMEET_DB_PATH=/data/starmeet.db)`),
+        makeLine('code', `  ✓ Initialized/migrated local SQLite database (/opt/starmeet/data/starmeet.db)`),
         makeLine('code', `  ✓ Rebuilt branding/title.html, head.html, admin.html, custom.css & favicon.ico`),
       );
       if (skipDocker) {
-        lines.push(makeLine('warn', `[update] Skipped Jitsi Docker image pull (--skip-docker).`));
+        lines.push(makeLine('warn', `[update] Skipped Docker image pull (--skip-docker).`));
       } else {
         lines.push(
-          makeLine('info', `[update] Pulling latest Jitsi Meet Docker images (web, prosody, jicofo, jvb)...`),
-          makeLine('info', `[update] Recreating containers with updated config & images...`),
-          makeLine('success', `[OK] Jitsi Meet containers updated and running.`),
+          makeLine('info', `[update] Pulling latest Jitsi Meet images & building local Neo-Brutalism Portal container...`),
+          makeLine('info', `[update] Running docker compose up -d --build --remove-orphans...`),
+          makeLine('success', `[OK] Jitsi Meet + Local Portal + SQLite DB updated and running.`),
         );
         next.status = 'running';
         next.uptimeMinutes = 1;
       }
       lines.push(
         makeLine('success', `[OK] StarMeet Updated Successfully!`),
-        makeLine('success', `  Meet URL:    ${getSimPublicUrl(next)}`),
-        makeLine('success', `  Admin Panel: ${getSimAdminUrl(next)}`),
+        makeLine('success', `  Meet URL:     ${getSimPublicUrl(next)}`),
+        makeLine('success', `  Portal Panel: ${getSimPortalUrl(next)}`),
+        makeLine('success', `  Admin Panel:  ${getSimAdminUrl(next)}`),
       );
       break;
     }
@@ -725,11 +771,12 @@ export function executeCliCommand(
       lines.push(
         makeLine('info', `StarMeet CLI — github.com/${config.repoOwner}/${config.repoName}`),
         makeLine('code', `  starmeet                      Open full interactive numbered menu (0-21)`),
-        makeLine('code', `  starmeet links                Show Meet URL, Admin Panel (/admin/) & ports`),
+        makeLine('code', `  starmeet links                Show Meet URL, Portal Panel, Admin Panel & DB path`),
+        makeLine('code', `  starmeet db status|init|backup  Manage local SQLite database`),
         makeLine('code', `  starmeet start | stop | restart | status`),
         makeLine('code', `  starmeet edit name|subtitle|logo|color|theme|domain|port|security`),
         makeLine('code', `  starmeet user add <name> | del <name> | list`),
-        makeLine('code', `  starmeet update [--skip-docker]   Update from GitHub + pull latest Jitsi images`),
+        makeLine('code', `  starmeet update [--skip-docker]   Update from GitHub + SQLite Portal + Jitsi images`),
         makeLine('code', `  starmeet backup | logs [svc] | ssl | doctor | clear`),
       );
       break;

@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StarMeet — پلتفرم جلسات ویدیویی و پنل کاربری</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Vazirmatn:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #FAF7F0;
+      --ink: #111111;
+      --brand: #2563EB;
+      --yellow: #FFE600;
+      --mint: #A7F3D0;
+      --lilac: #DDD6FE;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Vazirmatn', system-ui, sans-serif;
+      background: var(--bg);
+      background-image: radial-gradient(rgba(17,17,17,0.12) 1px, transparent 1px);
+      background-size: 20px 20px;
+      color: var(--ink);
+    }
+    .wrap { max-width: 1200px; margin: 0 auto; padding: 0 20px; }
+    .nb-card { background: #fff; border: 2px solid var(--ink); border-radius: 10px; box-shadow: 4px 4px 0 var(--ink); }
+    .nb-btn {
+      font-family: inherit; font-weight: 700; font-size: 13px; padding: 10px 18px;
+      border: 2px solid var(--ink); border-radius: 8px; box-shadow: 3px 3px 0 var(--ink);
+      cursor: pointer; background: #fff; color: var(--ink); transition: transform 120ms ease, box-shadow 120ms ease;
+      white-space: nowrap;
+    }
+    .nb-btn:hover { transform: translate(-1px,-1px); box-shadow: 4px 4px 0 var(--ink); }
+    .nb-btn:active { transform: translate(2px,2px); box-shadow: 1px 1px 0 var(--ink); }
+    .nb-btn-primary { background: var(--yellow); color: var(--ink); }
+    .nb-btn-brand { background: var(--brand); color: #fff; }
+    .nb-btn-dark { background: var(--ink); color: #fff; }
+    .nb-input {
+      width: 100%; font-family: inherit; font-size: 14px; padding: 11px 14px;
+      border: 2px solid var(--ink); border-radius: 8px; background: #fff; color: var(--ink); outline: none;
+    }
+    .nb-input:focus { box-shadow: 3px 3px 0 var(--ink); }
+    header {
+      position: sticky; top: 0; z-index: 30; background: #fff; border-bottom: 2px solid var(--ink);
+    }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 24px; height: 68px; }
+    .brand { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
+    nav { display: flex; gap: 20px; }
+    nav button { background: none; border: 0; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer; padding: 6px 2px; border-bottom: 2px solid transparent; }
+    nav button.active { border-bottom-color: var(--ink); }
+    .grid-2 { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 24px; align-items: stretch; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 18px; }
+    .hidden { display: none !important; }
+    .mono { font-family: 'JetBrains Mono', monospace; direction: ltr; display: inline-block; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .list-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; border: 2px solid var(--ink); border-radius: 8px; background: #fff; margin-bottom: 10px; }
+    @media (max-width: 900px) { .grid-2, .grid-4, .grid-3 { grid-template-columns: 1fr; } nav { display: none; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap topbar">
+      <div class="brand" id="brandTitle">StarMeet</div>
+      <nav>
+        <button id="navHome" class="active" type="button">صفحه اصلی</button>
+        <button id="navPanel" type="button">پنل مدیریت و اتاق‌ها</button>
+      </nav>
+      <button id="authActionBtn" class="nb-btn nb-btn-primary" type="button">ورود / ثبت‌نام</button>
+    </div>
+  </header>
+
+  <main class="wrap" style="padding-top: 32px; padding-bottom: 56px;">
+    <!-- LANDING VIEW -->
+    <section id="landingView">
+      <div class="grid-2">
+        <div class="nb-card" style="padding: 32px; display: flex; flex-direction: column; justify-content: space-between; gap: 22px;">
+          <div>
+            <h1 id="heroTitle" style="font-size: clamp(2rem, 3.8vw, 3.2rem); line-height: 1.2; margin: 0 0 14px; font-weight: 800;">
+              جلسات ویدیویی اختصاصی، سریع و ۱۰۰٪ محلی
+            </h1>
+            <p id="heroSub" style="font-size: 15px; line-height: 1.8; margin: 0; color: #333;">پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا</p>
+          </div>
+          <div style="background: #FAF7F0; border: 2px solid #111; border-radius: 8px; padding: 16px;">
+            <label for="quickRoomInput" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 8px;">ساخت یا ورود فوری به اتاق جلسه</label>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+              <input id="quickRoomInput" class="nb-input" style="flex: 1; min-width: 200px;" placeholder="نام اتاق (مثلاً team-sync)" value="team-sync" />
+              <button id="quickJoinBtn" class="nb-btn nb-btn-brand" type="button">شروع جلسه</button>
+            </div>
+          </div>
+          <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+            <button id="heroOpenPanelBtn" class="nb-btn nb-btn-primary" type="button">ساخت حساب و ورود به پنل</button>
+            <button id="heroRandomBtn" class="nb-btn" type="button">تولید نام اتاق تصادفی</button>
+          </div>
+        </div>
+
+        <div class="nb-card" style="padding: 28px; background: var(--mint); display: flex; flex-direction: column; justify-content: space-between; gap: 18px;">
+          <div>
+            <div style="font-size: 13px; font-weight: 700; margin-bottom: 8px;">وضعیت سرور محلی و دیتابیس</div>
+            <h2 style="margin: 0; font-size: 24px; font-weight: 800;">همه‌چیز روی سرور خودتان با SQLite</h2>
+            <p style="font-size: 14px; line-height: 1.75; margin: 10px 0 0;">
+              مدیریت کامل حساب‌های کاربری، اتاق‌های دائمی، زمان‌بندی جلسات و گزارش فعالیت‌ها بدون وابستگی به هیچ سرویس ابری خارجی.
+            </p>
+          </div>
+          <div class="nb-card" style="padding: 16px; background: #fff;">
+            <div style="font-size: 12px; color: #444; margin-bottom: 6px;">آدرس سرور Jitsi Meet</div>
+            <div id="meetUrlLabel" class="mono" style="font-size: 13px; font-weight: 700;">-</div>
+          </div>
+          <div style="font-size: 13px; font-weight: 700;" id="bootstrapSummary">دیتابیس محلی SQLite آماده است</div>
+        </div>
+      </div>
+
+      <div class="grid-4" style="margin-top: 22px;">
+        <div class="nb-card" style="padding: 18px;"><div style="font-size: 12px; color: #555;">موتور دیتابیس</div><div style="font-size: 18px; font-weight: 800; margin-top: 4px;">SQLite محلی</div></div>
+        <div class="nb-card" style="padding: 18px;"><div style="font-size: 12px; color: #555;">امنیت رمزها</div><div style="font-size: 18px; font-weight: 800; margin-top: 4px;">Scrypt + Salt</div></div>
+        <div class="nb-card" style="padding: 18px;"><div style="font-size: 12px; color: #555;">اتاق انتظار</div><div style="font-size: 18px; font-weight: 800; margin-top: 4px;">Lobby اختصاصی</div></div>
+        <div class="nb-card" style="padding: 18px;"><div style="font-size: 12px; color: #555;">استقرار</div><div style="font-size: 18px; font-weight: 800; margin-top: 4px;">۱۰۰٪ خودمیزبان</div></div>
+      </div>
+    </section>
+
+    <!-- AUTH VIEW -->
+    <section id="authView" class="hidden" style="max-width: 480px; margin: 20px auto;">
+      <div class="nb-card" style="padding: 28px;">
+        <div style="display: flex; gap: 8px; margin-bottom: 20px;">
+          <button id="tabLoginBtn" class="nb-btn nb-btn-dark" style="flex: 1;" type="button">ورود به حساب</button>
+          <button id="tabRegisterBtn" class="nb-btn" style="flex: 1;" type="button">ثبت‌نام جدید</button>
+        </div>
+        <div id="firstAdminNotice" class="hidden" style="padding: 12px; background: var(--yellow); border: 2px solid #111; border-radius: 8px; font-size: 13px; font-weight: 700; margin-bottom: 16px;">
+          اولین حساب ثبت‌نام‌شده به صورت خودکار مدیر کل (Admin) سرور می‌شود.
+        </div>
+        <form id="authForm" style="display: flex; flex-direction: column; gap: 14px;">
+          <div id="fullNameWrap" class="hidden">
+            <label for="authFullName" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">نام و نام خانوادگی</label>
+            <input id="authFullName" class="nb-input" placeholder="مثلاً علی رضایی" />
+          </div>
+          <div>
+            <label for="authEmail" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">ایمیل</label>
+            <input id="authEmail" type="email" class="nb-input" placeholder="name@example.com" required />
+          </div>
+          <div>
+            <label for="authPassword" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">رمز عبور</label>
+            <input id="authPassword" type="password" class="nb-input" placeholder="حداقل ۶ کاراکتر" required />
+          </div>
+          <div id="authError" style="color: #B91C1C; font-size: 13px; font-weight: 700;"></div>
+          <button id="authSubmitBtn" class="nb-btn nb-btn-primary" type="submit">ورود به پنل</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- FULL PANEL VIEW -->
+    <section id="panelView" class="hidden">
+      <div class="nb-card" style="padding: 20px; margin-bottom: 20px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; background: var(--yellow);">
+        <div>
+          <div style="font-size: 12px; font-weight: 700;">پنل کامل مدیریت و جلسات</div>
+          <div id="panelUserGreeting" style="font-size: 20px; font-weight: 800;">خوش آمدید</div>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <button id="logoutBtn" class="nb-btn nb-btn-dark" type="button">خروج از حساب</button>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="nb-btn nb-btn-dark" data-panel-tab="rooms" type="button">اتاق‌ها و لینک دعوت</button>
+        <button class="nb-btn" data-panel-tab="meetings" type="button">زمان‌بندی جلسات</button>
+        <button class="nb-btn" data-panel-tab="users" id="usersTabBtn" type="button">کاربران و نقش‌ها</button>
+        <button class="nb-btn" data-panel-tab="logs" type="button">گزارش فعالیت و دیتابیس</button>
+      </div>
+
+      <!-- ROOMS TAB -->
+      <div id="tabRooms">
+        <div class="nb-card" style="padding: 20px; margin-bottom: 18px;">
+          <h3 style="margin: 0 0 12px;">ساخت اتاق جدید</h3>
+          <form id="createRoomForm" style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px;">
+            <input id="roomTitleInput" class="nb-input" placeholder="عنوان اتاق (مثلاً جلسه فروش)" required />
+            <input id="roomSlugInput" class="nb-input" placeholder="شناسه انگلیسی (اختیاری)" />
+            <button class="nb-btn nb-btn-brand" type="submit">ایجاد اتاق</button>
+          </form>
+        </div>
+        <div id="roomsList"></div>
+      </div>
+
+      <!-- MEETINGS TAB -->
+      <div id="tabMeetings" class="hidden">
+        <div class="nb-card" style="padding: 20px; margin-bottom: 18px;">
+          <h3 style="margin: 0 0 12px;">زمان‌بندی جلسه جدید</h3>
+          <form id="createMeetingForm" style="display: grid; grid-template-columns: 1.5fr 1fr 1fr auto; gap: 10px;">
+            <input id="meetTitleInput" class="nb-input" placeholder="موضوع جلسه" required />
+            <input id="meetDateInput" type="date" class="nb-input" required />
+            <input id="meetTimeInput" type="time" class="nb-input" value="16:00" required />
+            <button class="nb-btn nb-btn-primary" type="submit">ثبت جلسه</button>
+          </form>
+        </div>
+        <div id="meetingsList"></div>
+      </div>
+
+      <!-- USERS TAB -->
+      <div id="tabUsers" class="hidden">
+        <div id="usersList"></div>
+      </div>
+
+      <!-- LOGS & DB TAB -->
+      <div id="tabLogs" class="hidden">
+        <div class="nb-card" style="padding: 18px; margin-bottom: 16px; background: var(--lilac);" id="dbStatusBox"></div>
+        <div id="logsList"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      let authToken = null;
+      let currentUser = null;
+      let authMode = 'login';
+      let bootstrap = { appName: 'StarMeet', meetUrl: 'https://meet.example.com:8443' };
+
+      const $ = (id) => document.getElementById(id);
+
+      async function api(path, opts = {}) {
+        const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
+        if (authToken) headers.Authorization = 'Bearer ' + authToken;
+        const res = await fetch(path, Object.assign({}, opts, { headers }));
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'خطا در ارتباط با سرور');
+        return data;
+      }
+
+      function showView(view) {
+        $('landingView').classList.toggle('hidden', view !== 'landing');
+        $('authView').classList.toggle('hidden', view !== 'auth');
+        $('panelView').classList.toggle('hidden', view !== 'panel');
+        $('navHome').classList.toggle('active', view === 'landing');
+        $('navPanel').classList.toggle('active', view === 'panel');
+      }
+
+      function setAuthMode(mode) {
+        authMode = mode;
+        $('fullNameWrap').classList.toggle('hidden', mode !== 'register');
+        $('tabLoginBtn').className = mode === 'login' ? 'nb-btn nb-btn-dark' : 'nb-btn';
+        $('tabRegisterBtn').className = mode === 'register' ? 'nb-btn nb-btn-dark' : 'nb-btn';
+        $('authSubmitBtn').textContent = mode === 'register' ? 'ثبت‌نام و ورود به پنل' : 'ورود به پنل';
+        $('authError').textContent = '';
+      }
+
+      function createRow(titleText, subText, buttons) {
+        const row = document.createElement('div');
+        row.className = 'list-row';
+        const info = document.createElement('div');
+        const h = document.createElement('div');
+        h.style.fontWeight = '800';
+        h.textContent = titleText;
+        const s = document.createElement('div');
+        s.style.fontSize = '12px';
+        s.style.color = '#444';
+        s.style.marginTop = '4px';
+        s.textContent = subText;
+        info.appendChild(h);
+        info.appendChild(s);
+        const actions = document.createElement('div');
+        actions.style.display = 'flex';
+        actions.style.gap = '8px';
+        buttons.forEach((b) => actions.appendChild(b));
+        row.appendChild(info);
+        row.appendChild(actions);
+        return row;
+      }
+
+      async function loadPanelData() {
+        const [roomsRes, meetingsRes, logsRes, dbRes] = await Promise.all([
+          api('/api/rooms'),
+          api('/api/meetings'),
+          api('/api/logs'),
+          api('/api/db/status'),
+        ]);
+
+        const roomsEl = $('roomsList');
+        roomsEl.textContent = '';
+        roomsRes.rooms.forEach((r) => {
+          const openBtn = document.createElement('button');
+          openBtn.className = 'nb-btn nb-btn-brand';
+          openBtn.textContent = 'ورود به اتاق';
+          openBtn.onclick = () => { window.location.href = bootstrap.meetUrl.replace(/\/+$/, '') + '/' + encodeURIComponent(r.slug); };
+          const delBtn = document.createElement('button');
+          delBtn.className = 'nb-btn';
+          delBtn.textContent = 'حذف';
+          delBtn.onclick = async () => { await api('/api/rooms/' + r.id, { method: 'DELETE' }); loadPanelData(); };
+          roomsEl.appendChild(createRow(r.title, '/' + r.slug + ' · سازنده: ' + r.ownerName + ' · لابی: ' + (r.lobbyEnabled ? 'فعال' : 'غیرفعال'), [openBtn, delBtn]));
+        });
+
+        const meetsEl = $('meetingsList');
+        meetsEl.textContent = '';
+        meetingsRes.meetings.forEach((m) => {
+          const delBtn = document.createElement('button');
+          delBtn.className = 'nb-btn';
+          delBtn.textContent = 'حذف';
+          delBtn.onclick = async () => { await api('/api/meetings/' + m.id, { method: 'DELETE' }); loadPanelData(); };
+          meetsEl.appendChild(createRow(m.title, m.date + ' ساعت ' + m.time + ' · اتاق: /' + m.roomSlug, [delBtn]));
+        });
+
+        $('dbStatusBox').textContent =
+          'دیتابیس محلی: ' + dbRes.engine + ' (' + dbRes.dbPath + ') · کاربران: ' + dbRes.tables.users + ' · اتاق‌ها: ' + dbRes.tables.rooms + ' · جلسات: ' + dbRes.tables.meetings;
+
+        const logsEl = $('logsList');
+        logsEl.textContent = '';
+        logsRes.logs.forEach((l) => {
+          logsEl.appendChild(createRow(l.action + ' — ' + l.actor, l.detail + ' · ' + l.created_at, []));
+        });
+
+        if (currentUser && currentUser.role === 'admin') {
+          $('usersTabBtn').classList.remove('hidden');
+          const usersRes = await api('/api/users');
+          const usersEl = $('usersList');
+          usersEl.textContent = '';
+          usersRes.users.forEach((u) => {
+            const toggleBtn = document.createElement('button');
+            toggleBtn.className = 'nb-btn';
+            toggleBtn.textContent = u.active ? 'غیرفعال‌سازی' : 'فعال‌سازی';
+            toggleBtn.onclick = async () => {
+              await api('/api/users/' + u.id, { method: 'PATCH', body: JSON.stringify({ active: !u.active }) });
+              loadPanelData();
+            };
+            usersEl.appendChild(createRow(u.fullName + ' (' + u.role + ')', u.email + ' · وضعیت: ' + (u.active ? 'فعال' : 'غیرفعال'), u.id === currentUser.id ? [] : [toggleBtn]));
+          });
+        } else {
+          $('usersTabBtn').classList.add('hidden');
+        }
+      }
+
+      async function init() {
+        try {
+          bootstrap = await api('/api/bootstrap');
+          $('brandTitle').textContent = bootstrap.appName;
+          $('heroSub').textContent = bootstrap.welcomeSubtitle;
+          $('meetUrlLabel').textContent = bootstrap.meetUrl;
+          $('bootstrapSummary').textContent = 'کاربران ثبت‌شده: ' + bootstrap.stats.users + ' · اتاق‌های فعال: ' + bootstrap.stats.rooms + ' · دیتابیس محلی SQLite';
+          if (bootstrap.needsFirstAdmin) {
+            $('firstAdminNotice').classList.remove('hidden');
+            setAuthMode('register');
+          }
+        } catch (e) {
+          $('bootstrapSummary').textContent = 'آماده اتصال به سرور محلی';
+        }
+      }
+
+      $('navHome').onclick = () => showView('landing');
+      $('navPanel').onclick = () => showView(currentUser ? 'panel' : 'auth');
+      $('authActionBtn').onclick = () => showView(currentUser ? 'panel' : 'auth');
+      $('heroOpenPanelBtn').onclick = () => showView(currentUser ? 'panel' : 'auth');
+      $('tabLoginBtn').onclick = () => setAuthMode('login');
+      $('tabRegisterBtn').onclick = () => setAuthMode('register');
+      $('heroRandomBtn').onclick = () => { $('quickRoomInput').value = 'meet-' + Math.random().toString(36).slice(2, 7); };
+      $('quickJoinBtn').onclick = () => {
+        const slug = ($('quickRoomInput').value || 'team-sync').trim().replace(/\s+/g, '-');
+        window.location.href = bootstrap.meetUrl.replace(/\/+$/, '') + '/' + encodeURIComponent(slug);
+      };
+
+      $('authForm').onsubmit = async (e) => {
+        e.preventDefault();
+        $('authError').textContent = '';
+        try {
+          const endpoint = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
+          const payload = {
+            email: $('authEmail').value,
+            password: $('authPassword').value,
+            fullName: $('authFullName').value,
+          };
+          const res = await api(endpoint, { method: 'POST', body: JSON.stringify(payload) });
+          authToken = res.token;
+          currentUser = res.user;
+          $('authActionBtn').textContent = currentUser.fullName;
+          $('panelUserGreeting').textContent = 'خوش آمدید، ' + currentUser.fullName + ' (' + currentUser.role + ')';
+          showView('panel');
+          await loadPanelData();
+        } catch (err) {
+          $('authError').textContent = err.message;
+        }
+      };
+
+      $('logoutBtn').onclick = async () => {
+        try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
+        authToken = null;
+        currentUser = null;
+        $('authActionBtn').textContent = 'ورود / ثبت‌نام';
+        showView('landing');
+      };
+
+      $('createRoomForm').onsubmit = async (e) => {
+        e.preventDefault();
+        await api('/api/rooms', {
+          method: 'POST',
+          body: JSON.stringify({ title: $('roomTitleInput').value, slug: $('roomSlugInput').value }),
+        });
+        $('roomTitleInput').value = '';
+        $('roomSlugInput').value = '';
+        await loadPanelData();
+      };
+
+      $('createMeetingForm').onsubmit = async (e) => {
+        e.preventDefault();
+        await api('/api/meetings', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: $('meetTitleInput').value,
+            date: $('meetDateInput').value,
+            time: $('meetTimeInput').value,
+          }),
+        });
+        $('meetTitleInput').value = '';
+        await loadPanelData();
+      };
+
+      document.querySelectorAll('[data-panel-tab]').forEach((btn) => {
+        btn.onclick = () => {
+          const tab = btn.getAttribute('data-panel-tab');
+          document.querySelectorAll('[data-panel-tab]').forEach((b) => {
+            b.className = b === btn ? 'nb-btn nb-btn-dark' : 'nb-btn';
+          });
+          $('tabRooms').classList.toggle('hidden', tab !== 'rooms');
+          $('tabMeetings').classList.toggle('hidden', tab !== 'meetings');
+          $('tabUsers').classList.toggle('hidden', tab !== 'users');
+          $('tabLogs').classList.toggle('hidden', tab !== 'logs');
+        };
+      });
+
+      init();
+    })();
+  </script>
+</body>
+</html>

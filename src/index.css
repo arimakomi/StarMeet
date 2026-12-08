@@ -10,6 +10,8 @@
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    background-color: #faf7f0;
+    color: #111111;
   }
 
   code,
@@ -25,6 +27,59 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Neo-Brutalism Core Primitives */
+@layer components {
+  .nb-canvas {
+    background-color: #faf7f0;
+    background-image: radial-gradient(#11111118 1px, transparent 1px);
+    background-size: 20px 20px;
+  }
+
+  .nb-card {
+    background-color: #ffffff;
+    border: 2px solid #111111;
+    box-shadow: 4px 4px 0 0 #111111;
+  }
+
+  .nb-card-sm {
+    background-color: #ffffff;
+    border: 2px solid #111111;
+    box-shadow: 3px 3px 0 0 #111111;
+  }
+
+  .nb-btn {
+    border: 2px solid #111111;
+    box-shadow: 3px 3px 0 0 #111111;
+    transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease;
+  }
+
+  .nb-btn:hover:not(:disabled) {
+    transform: translate(-1px, -1px);
+    box-shadow: 4px 4px 0 0 #111111;
+  }
+
+  .nb-btn:active:not(:disabled) {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 0 #111111;
+  }
+
+  .nb-btn:focus-visible,
+  .nb-input:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
+  }
+
+  .nb-input {
+    background-color: #ffffff;
+    border: 2px solid #111111;
+    transition: box-shadow 140ms ease;
+  }
+
+  .nb-input:focus {
+    box-shadow: 3px 3px 0 0 #111111;
+  }
+}
+
 /* Custom subtle scrollbars for code and terminal panes */
 .code-scroll::-webkit-scrollbar {
   width: 8px;
@@ -36,12 +91,12 @@
 }
 
 .code-scroll::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.35);
+  background: rgba(148, 163, 184, 0.45);
   border-radius: 4px;
 }
 
 .code-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.55);
+  background: rgba(148, 163, 184, 0.65);
 }
 
 @media (prefers-reduced-motion: reduce) {
