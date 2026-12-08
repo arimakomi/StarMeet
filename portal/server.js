@@ -4,6 +4,8 @@
 // Zero external packages — 100% local SQLite database at STARMEET_DB_PATH
 // ==============================================================================
 import http from 'node:http';
+import https from 'node:https';
+import tls from 'node:tls';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,6 +19,8 @@ const PUBLIC_DIR = path.resolve(__dirname, 'public');
 const PORT = Number(process.env.PORTAL_PORT || 3080);
 const HTTP_PORT = Number(process.env.HTTP_PORT || 8080);
 const HTTPS_PORT = Number(process.env.HTTPS_PORT || 8443);
+const JITSI_WEB_HOST = String(process.env.JITSI_WEB_HOST || 'web').trim();
+const JITSI_WEB_PORT = Number(process.env.JITSI_WEB_PORT || 443);
 const SERVER_IP = String(process.env.SERVER_IP || '').trim();
 const REDIRECT_DOMAIN = String(process.env.STARMEET_REDIRECT_DOMAIN || '').trim();
 const SSL_MODE = String(process.env.STARMEET_SSL_MODE || 'self-signed').trim();
@@ -318,10 +322,96 @@ function createSession(userId) {
   return token;
 }
 
+const JITSI_ROOT_PREFIXES = [
+  '/libs/',
+  '/css/',
+  '/images/',
+  '/static/',
+  '/fonts/',
+  '/lang/',
+  '/sounds/',
+  '/about/',
+  '/admin/',
+  '/colibri-ws/',
+];
+const JITSI_ROOT_EXACT = new Set([
+  '/config.js',
+  '/interface_config.js',
+  '/external_api.js',
+  '/logging_config.js',
+  '/manifest.json',
+  '/pwa-worker.js',
+  '/favicon.ico',
+  '/http-bind',
+  '/xmpp-websocket',
+  '/colibri-ws',
+  '/_unlock',
+  '/body.html',
+  '/head.html',
+  '/title.html',
+  '/admin',
+]);
+
+function resolveJitsiUpstreamPath(rawPathname, search) {
+  const q = search || '';
+  if (JVB_PROXY_PATH && JVB_PROXY_PATH !== '/colibri-ws') {
+    if (rawPathname === JVB_PROXY_PATH || rawPathname.startsWith(JVB_PROXY_PATH + '/')) {
+      return '/colibri-ws' + rawPathname.slice(JVB_PROXY_PATH.length) + q;
+    }
+  }
+  if (HTTPS_PROXY_PATH && HTTPS_PROXY_PATH !== '/' && HTTPS_PROXY_PATH !== PORTAL_PROXY_PATH) {
+    if (rawPathname === HTTPS_PROXY_PATH) {
+      return '/' + q;
+    }
+    if (rawPathname.startsWith(HTTPS_PROXY_PATH + '/')) {
+      return rawPathname.slice(HTTPS_PROXY_PATH.length) + q;
+    }
+  }
+  if (JITSI_ROOT_EXACT.has(rawPathname) || JITSI_ROOT_PREFIXES.some((p) => rawPathname.startsWith(p))) {
+    return rawPathname + q;
+  }
+  return null;
+}
+
+function proxyHttpToJitsiWeb(req, res, upstreamPath) {
+  const headers = Object.assign({}, req.headers);
+  delete headers.connection;
+  const upstreamReq = https.request(
+    {
+      host: JITSI_WEB_HOST,
+      port: JITSI_WEB_PORT,
+      path: upstreamPath,
+      method: req.method || 'GET',
+      headers,
+      rejectUnauthorized: false,
+    },
+    (upstreamRes) => {
+      res.writeHead(upstreamRes.statusCode || 502, upstreamRes.headers);
+      upstreamRes.pipe(res);
+    },
+  );
+  upstreamReq.on('error', () => {
+    if (!res.headersSent) {
+      res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
+    }
+    res.end('Jitsi web upstream unavailable');
+  });
+  req.pipe(upstreamReq);
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const parsedUrl = new URL(req.url || '/', 'http://localhost');
-    let pathname = parsedUrl.pathname;
+    const rawPathname = parsedUrl.pathname;
+
+    // Transparently bridge Jitsi root-relative assets (/libs, /css, /http-bind, etc.) to internal Jitsi web container
+    // Prevents "Missing /libs/lib-jitsi-meet.min.js" when Meet is reverse-proxied under a subpath like /q or /meet
+    const jitsiTarget = resolveJitsiUpstreamPath(rawPathname, parsedUrl.search);
+    if (jitsiTarget) {
+      return proxyHttpToJitsiWeb(req, res, jitsiTarget);
+    }
+
+    let pathname = rawPathname;
     if (PORTAL_PROXY_PATH && PORTAL_PROXY_PATH !== '/') {
       if (pathname === PORTAL_PROXY_PATH) {
         pathname = '/';
@@ -722,6 +812,36 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// Transparent WebSocket tunnel for /xmpp-websocket & /colibri-ws when proxied through root domain
+server.on('upgrade', (req, socket, head) => {
+  try {
+    const parsedUrl = new URL(req.url || '/', 'http://localhost');
+    const jitsiTarget = resolveJitsiUpstreamPath(parsedUrl.pathname, parsedUrl.search);
+    if (!jitsiTarget) {
+      socket.destroy();
+      return;
+    }
+    const upstream = tls.connect(
+      { host: JITSI_WEB_HOST, port: JITSI_WEB_PORT, rejectUnauthorized: false },
+      () => {
+        let reqHead = (req.method || 'GET') + ' ' + jitsiTarget + ' HTTP/1.1\r\n';
+        for (let i = 0; i < req.rawHeaders.length; i += 2) {
+          reqHead += req.rawHeaders[i] + ': ' + req.rawHeaders[i + 1] + '\r\n';
+        }
+        reqHead += '\r\n';
+        upstream.write(reqHead);
+        if (head && head.length) upstream.write(head);
+        socket.pipe(upstream);
+        upstream.pipe(socket);
+      },
+    );
+    upstream.on('error', () => socket.destroy());
+    socket.on('error', () => upstream.destroy());
+  } catch {
+    socket.destroy();
+  }
+});
+
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[StarMeet Portal] Neo-Brutalism Portal + Local SQLite running on http://0.0.0.0:${PORT} (PortalPath: ${PORTAL_PROXY_PATH}, MeetPath: ${HTTPS_PROXY_PATH}, DB: ${DB_PATH})`);
+  console.log(`[StarMeet Portal] Neo-Brutalism Portal + Local SQLite running on http://0.0.0.0:${PORT} (PortalPath: ${PORTAL_PROXY_PATH}, MeetPath: ${HTTPS_PROXY_PATH}, JitsiBridge: ${JITSI_WEB_HOST}:${JITSI_WEB_PORT}, DB: ${DB_PATH})`);
 });

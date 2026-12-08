@@ -146,7 +146,33 @@ generate_nginx_proxy_file() {
       printf "    }\n\n"
     fi
 
-    # 2. Meet HTTPS Port path (Jitsi rooms, BOSH & XMPP WebSocket)
+    # 2. Jitsi root-relative static assets & signaling (prevents Missing /libs/lib-jitsi-meet.min.js on subpath proxies)
+    if [[ "${p_https}" != "/" ]]; then
+      printf "    # Jitsi root-relative assets & signaling (required when Meet is on subpath %s)\n" "${p_https}"
+      printf '    location ~ ^/(libs|css|images|static|fonts|lang|sounds|about|admin)/ {\n'
+      printf "        proxy_pass https://127.0.0.1:%s;\n" "${port_https}"
+      printf "        proxy_ssl_verify off;\n"
+      printf "        proxy_http_version 1.1;\n"
+      printf '        proxy_set_header Host $host;\n'
+      printf '        proxy_set_header X-Real-IP $remote_addr;\n'
+      printf '        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n'
+      printf '        proxy_set_header X-Forwarded-Proto $scheme;\n'
+      printf "    }\n\n"
+      printf '    location ~ ^/(config\.js|interface_config\.js|external_api\.js|logging_config\.js|manifest\.json|pwa-worker\.js|http-bind|xmpp-websocket|_unlock)$ {\n'
+      printf "        proxy_pass https://127.0.0.1:%s;\n" "${port_https}"
+      printf "        proxy_ssl_verify off;\n"
+      printf "        proxy_http_version 1.1;\n"
+      printf '        proxy_set_header Upgrade $http_upgrade;\n'
+      printf '        proxy_set_header Connection "upgrade";\n'
+      printf '        proxy_set_header Host $host;\n'
+      printf '        proxy_set_header X-Real-IP $remote_addr;\n'
+      printf '        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n'
+      printf '        proxy_set_header X-Forwarded-Proto $scheme;\n'
+      printf "        tcp_nodelay on;\n"
+      printf "    }\n\n"
+    fi
+
+    # 3. Meet HTTPS Port path (Jitsi rooms, BOSH & XMPP WebSocket)
     if [[ "${p_https}" != "/" ]]; then
       printf "    # Jitsi Meet HTTPS Port (%s) on path %s\n" "${port_https}" "${p_https}"
       printf "    location = %s { return 301 %s/; }\n" "${p_https}" "${p_https}"
@@ -169,7 +195,7 @@ generate_nginx_proxy_file() {
     printf "        tcp_nodelay on;\n"
     printf "    }\n\n"
 
-    # 3. Optional HTTP Port path
+    # 4. Optional HTTP Port path
     if [[ -n "${p_http}" && "${p_http}" != "/" && "${p_http}" != "${p_https}" && "${p_http}" != "${p_portal}" ]]; then
       printf "    # Jitsi HTTP Port (%s) on path %s\n" "${port_http}" "${p_http}"
       printf "    location = %s { return 301 %s/; }\n" "${p_http}" "${p_http}"
@@ -182,7 +208,7 @@ generate_nginx_proxy_file() {
       printf "    }\n\n"
     fi
 
-    # 4. Portal Panel Port path
+    # 5. Portal Panel Port path
     if [[ "${p_portal}" != "/" ]]; then
       printf "    # StarMeet Local Portal Panel (%s) on path %s\n" "${port_portal}" "${p_portal}"
       printf "    location = %s { return 301 %s/; }\n" "${p_portal}" "${p_portal}"
@@ -194,6 +220,8 @@ generate_nginx_proxy_file() {
       printf "        proxy_pass http://127.0.0.1:%s;\n" "${port_portal}"
     fi
     printf "        proxy_http_version 1.1;\n"
+    printf '        proxy_set_header Upgrade $http_upgrade;\n'
+    printf '        proxy_set_header Connection "upgrade";\n'
     printf '        proxy_set_header Host $host;\n'
     printf '        proxy_set_header X-Real-IP $remote_addr;\n'
     printf '        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n'
@@ -206,53 +234,137 @@ generate_nginx_proxy_file() {
 print_links_banner() {
   load_env
   local state mods auth_label lobby_label admin_url http_url host_ip direct_https_url
-  local p_portal p_https p_http p_jvb
+  local p_portal p_https p_http p_jvb dom port_portal
   state="$(get_service_state)"
   mods="$(get_moderator_list)"
-  [[ -z "${mods}" ]] && mods="(none — add with option 14)"
+  [[ -z "${mods}" ]] && mods="(none)"
   auth_label="OFF"; [[ "${ENABLE_AUTH:-0}" == "1" ]] && auth_label="ON"
   lobby_label="OFF"; [[ "${ENABLE_LOBBY:-0}" == "1" ]] && lobby_label="ON"
   host_ip="${SERVER_IP:-${DOCKER_HOST_ADDRESS:-127.0.0.1}}"
+  port_portal="${PORTAL_PORT:-3080}"
   direct_https_url="https://${host_ip}:${HTTPS_PORT}"
   [[ "${HTTPS_PORT}" == "443" ]] && direct_https_url="https://${host_ip}"
   admin_url="${PUBLIC_URL%/}/admin/"
   http_url="http://${host_ip}:${HTTP_PORT}"
+  dom="${STARMEET_REDIRECT_DOMAIN:-}"
   p_portal="${PORTAL_PROXY_PATH:-/}"
   p_https="${HTTPS_PROXY_PATH:-/meet}"
   p_http="${HTTP_PROXY_PATH:-}"
   p_jvb="${JVB_PROXY_PATH:-/colibri-ws}"
 
-  printf "\n${C_CYAN}${C_BOLD}================================================================${C_RESET}\n"
-  printf "${C_BOLD}  StarMeet Control Center — %s${C_RESET}\n" "${STARMEET_APP_NAME:-StarMeet}"
-  printf "${C_CYAN}================================================================${C_RESET}\n"
-  printf "  Status:         ${C_GREEN}%s${C_RESET}\n" "${state}"
-  printf "  Server IP:      ${C_BOLD}%s${C_RESET}\n" "${host_ip}"
-  if [[ -n "${STARMEET_REDIRECT_DOMAIN:-}" ]]; then
+  printf "\n${C_CYAN}${C_BOLD}======================================================================${C_RESET}\n"
+  printf "${C_BOLD}  %s — Connection & Proxy Setup Guide${C_RESET}   [${C_GREEN}%s${C_RESET}]\n" "${STARMEET_APP_NAME:-StarMeet}" "${state}"
+  printf "  IP: ${C_BOLD}%s${C_RESET} | Color: %s | Auth=%s | Lobby=%s | Mods: %s\n" "${host_ip}" "${STARMEET_PRIMARY_COLOR:-#2563EB}" "${auth_label}" "${lobby_label}" "${mods}"
+  printf "${C_CYAN}======================================================================${C_RESET}\n"
+
+  if [[ -n "${dom}" ]]; then
     local ps_portal="" ps_https=""
     [[ "${p_portal}" != "/" ]] && ps_portal="${p_portal}"
     [[ "${p_https}" != "/" ]] && ps_https="${p_https}"
-    printf "  Proxied Domain: ${C_BOLD}https://%s${C_RESET}  (Mode: %s)\n" "${STARMEET_REDIRECT_DOMAIN}" "${STARMEET_SSL_MODE:-reverse-proxy}"
-    printf "    • Portal (%s): https://%s%s\n" "${PORTAL_PORT:-3080}" "${STARMEET_REDIRECT_DOMAIN}" "${ps_portal:-/}"
-    printf "    • Meet   (%s): https://%s%s\n" "${HTTPS_PORT}" "${STARMEET_REDIRECT_DOMAIN}" "${ps_https:-/}"
+
+    printf "\n${C_AMBER}${C_BOLD}  [1] DNS Record (تنظیم DNS دامنه)${C_RESET}\n"
+    printf "      Type: ${C_BOLD}A${C_RESET}   |   Host: ${C_BOLD}%s${C_RESET}   |   Target: ${C_BOLD}%s${C_RESET}\n" "${dom}" "${host_ip}"
+
+    printf "\n${C_AMBER}${C_BOLD}  [2] Reverse Proxy Path Rules for https://%s${C_RESET}\n" "${dom}"
+    printf "      (برای Nginx / Nginx Proxy Manager / Caddy / Cloudflare / پنل پروکسی)\n"
+    printf "      ┌──────────────────────────────────────────────────────────────────┐\n"
+    printf "      │ 1) Portal Panel  -> Path: ${C_BOLD}%-13s${C_RESET} => ${C_GREEN}http://127.0.0.1:%s${C_RESET}\n" "${p_portal}" "${port_portal}"
+    printf "      │    URL: https://%s%s   | WebSockets: ON (Auto-bridges Jitsi /libs)\n" "${dom}" "${ps_portal:-/}"
+    printf "      │\n"
+    printf "      │ 2) Meet Rooms    -> Path: ${C_BOLD}%-13s${C_RESET} => ${C_GREEN}https://127.0.0.1:%s/${C_RESET}\n" "${p_https}" "${HTTPS_PORT}"
+    printf "      │    URL: https://%s%s   | WebSockets: ON | SSL Verify: OFF\n" "${dom}" "${ps_https:-/}"
     if [[ -n "${p_http}" ]]; then
-      printf "    • HTTP   (%s):  https://%s%s\n" "${HTTP_PORT}" "${STARMEET_REDIRECT_DOMAIN}" "${p_http}"
+      printf "      │\n"
+      printf "      │ 3) HTTP Port     -> Path: ${C_BOLD}%-13s${C_RESET} => ${C_GREEN}http://127.0.0.1:%s/${C_RESET}\n" "${p_http}" "${HTTP_PORT}"
+      printf "      │    URL: https://%s%s   | WebSockets: OFF\n" "${dom}" "${p_http}"
     fi
-    printf "    • JVB WS (%s): wss://%s%s\n" "${JVB_PORT}" "${STARMEET_REDIRECT_DOMAIN}" "${p_jvb}"
-    printf "    • Nginx Conf:  %s/nginx/starmeet-proxy.conf\n" "${INSTALL_DIR}"
+    printf "      │\n"
+    printf "      │ 4) JVB Media WS  -> Path: ${C_BOLD}%-13s${C_RESET} => ${C_GREEN}https://127.0.0.1:%s/colibri-ws${C_RESET}\n" "${p_jvb}" "${HTTPS_PORT}"
+    printf "      │    URL: wss://%s%s   | WebSockets: ON | SSL Verify: OFF\n" "${dom}" "${p_jvb}"
+    if [[ "${p_https}" != "/" ]]; then
+      printf "      │\n"
+      printf "      │ *  Jitsi Assets (/libs, /css, /images, /static, /http-bind, /xmpp-websocket):\n"
+      printf "      │    Auto-bridged by Portal on '/' AND included in Nginx config!\n"
+    fi
+    printf "      └──────────────────────────────────────────────────────────────────┘\n"
+
+    printf "\n${C_AMBER}${C_BOLD}  [3] Required UDP Media Port (فایروال — ضروری برای تصویر و صدا)${C_RESET}\n"
+    printf "      Open ${C_BOLD}%s/udp${C_RESET} directly on ${C_BOLD}%s${C_RESET} (UDP cannot be HTTP-proxied)\n" "${JVB_PORT}" "${host_ip}"
+
+    printf "\n${C_AMBER}${C_BOLD}  [4] Activate Ready Nginx Config (نصب سریع روی Nginx)${C_RESET}\n"
+    printf "      sudo ln -sf %s/nginx/starmeet-proxy.conf /etc/nginx/sites-enabled/starmeet.conf\n" "${INSTALL_DIR}"
+    printf "      sudo nginx -t && sudo systemctl reload nginx\n"
+    printf "      ${C_DIM}Full Nginx / Caddy / NPM copy-paste guide: run 'starmeet guide'${C_RESET}\n"
+
+    printf "\n${C_AMBER}${C_BOLD}  [5] Direct IP Fallback URLs & Local DB${C_RESET}\n"
+    printf "      Portal: http://%s:%s | Meet: %s | HTTP: %s\n" "${host_ip}" "${port_portal}" "${direct_https_url}" "${http_url}"
+    printf "      Admin:  %s | DB: %s/data/starmeet.db\n" "${admin_url}" "${INSTALL_DIR}"
   else
-    printf "  Proxy Mode:     Direct IP Only (no reverse-proxy domain)\n"
+    printf "\n${C_AMBER}${C_BOLD}  [1] Direct IP Connection URLs (اتصال مستقیم با آی‌پی)${C_RESET}\n"
+    printf "      • Portal Panel (صفحه اصلی و پنل):  ${C_BOLD}http://%s:%s${C_RESET}\n" "${host_ip}" "${port_portal}"
+    printf "      • Meet Rooms   (اتاق‌های جلسه):    ${C_BOLD}%s${C_RESET}\n" "${direct_https_url}"
+    printf "      • Admin Panel  (پنل سریع جیتسی):   ${C_BOLD}%s${C_RESET}\n" "${admin_url}"
+    printf "      • HTTP Port:                        %s\n" "${http_url}"
+    printf "      • Media UDP:                        %s:%s/udp\n" "${host_ip}" "${JVB_PORT}"
+
+    printf "\n${C_AMBER}${C_BOLD}  [2] Required Firewall Ports (پورت‌های ضروری فایروال)${C_RESET}\n"
+    printf "      TCP: ${C_BOLD}%s, %s, %s${C_RESET}   |   UDP: ${C_BOLD}%s${C_RESET}\n" "${port_portal}" "${HTTPS_PORT}" "${HTTP_PORT}" "${JVB_PORT}"
+    printf "      DB:  %s/data/starmeet.db\n" "${INSTALL_DIR}"
+    printf "      ${C_DIM}Want to connect a domain with per-port proxy paths? Run 'starmeet edit proxy'${C_RESET}\n"
   fi
-  printf "  Direct Portal:  ${C_BOLD}http://%s:%s${C_RESET}  (Neo-Brutalism Auth & Panel)\n" "${host_ip}" "${PORTAL_PORT:-3080}"
-  printf "  Meet URL:       ${C_BOLD}%s${C_RESET}\n" "${PUBLIC_URL}"
-  printf "  Direct HTTPS:   %s\n" "${direct_https_url}"
-  printf "  Admin Panel:    ${C_BOLD}%s${C_RESET}\n" "${admin_url}"
-  printf "  Direct HTTP:    %s\n" "${http_url}"
-  printf "  Media UDP:      %s:%s/udp\n" "${host_ip}" "${JVB_PORT}"
-  printf "  Local DB:       %s/data/starmeet.db (SQLite)\n" "${INSTALL_DIR}"
-  printf "  Brand Color:    %s | Theme: %s | Lang: %s\n" "${STARMEET_PRIMARY_COLOR:-#2563EB}" "${STARMEET_THEME_MODE:-dark}" "${STARMEET_DEFAULT_LANG:-fa}"
-  printf "  Security:       Auth=%s | Lobby=%s | Moderators: %s\n" "${auth_label}" "${lobby_label}" "${mods}"
-  printf "  Config Path:    %s\n" "${ENV_FILE}"
-  printf "${C_CYAN}================================================================${C_RESET}\n"
+  printf "${C_CYAN}======================================================================${C_RESET}\n"
+}
+
+cmd_proxy_guide() {
+  load_env
+  generate_nginx_proxy_file
+  local dom="${STARMEET_REDIRECT_DOMAIN:-${SERVER_IP:-meet.example.com}}"
+  local host_ip="${SERVER_IP:-${DOCKER_HOST_ADDRESS:-127.0.0.1}}"
+  local port_portal="${PORTAL_PORT:-3080}"
+  local p_portal="${PORTAL_PROXY_PATH:-/}"
+  local p_https="${HTTPS_PROXY_PATH:-/meet}"
+  local p_http="${HTTP_PROXY_PATH:-}"
+  local p_jvb="${JVB_PROXY_PATH:-/colibri-ws}"
+
+  print_links_banner
+
+  printf "\n${C_GREEN}${C_BOLD}>>> [A] Nginx Proxy Manager (NPM) — Exact Setup for %s${C_RESET}\n" "${dom}"
+  printf "  1) Proxy Host -> Domain: ${C_BOLD}%s${C_RESET}\n" "${dom}"
+  printf "     Scheme: http | Forward Hostname/IP: ${C_BOLD}%s${C_RESET} | Forward Port: ${C_BOLD}%s${C_RESET}\n" "${host_ip}" "${port_portal}"
+  printf "     Enable: ${C_BOLD}Websockets Support = ON${C_RESET} | SSL: Force SSL + HTTP/2\n"
+  printf "  2) Custom Locations Tab:\n"
+  if [[ "${p_https}" != "/" ]]; then
+    printf "     • Location: ${C_BOLD}%s/${C_RESET}  -> Scheme: https | Forward: %s:%s/  (WebSockets ON)\n" "${p_https}" "${host_ip}" "${HTTPS_PORT}"
+  fi
+  if [[ -n "${p_http}" && "${p_http}" != "/" ]]; then
+    printf "     • Location: ${C_BOLD}%s/${C_RESET}  -> Scheme: http  | Forward: %s:%s/\n" "${p_http}" "${host_ip}" "${HTTP_PORT}"
+  fi
+  printf "     • Location: ${C_BOLD}%s${C_RESET} -> Scheme: https | Forward: %s:%s/colibri-ws (WebSockets ON)\n" "${p_jvb}" "${host_ip}" "${HTTPS_PORT}"
+  printf "  Note: Because Portal runs on '/' and bridges /libs, /css, /http-bind & /xmpp-websocket\n"
+  printf "        internally to Jitsi web, you don't need extra regex locations in NPM!\n"
+
+  printf "\n${C_GREEN}${C_BOLD}>>> [B] Caddyfile Snippet for %s${C_RESET}\n" "${dom}"
+  printf "%s {\n" "${dom}"
+  printf "    handle %s* {\n" "${p_jvb}"
+  printf "        reverse_proxy https://127.0.0.1:%s { transport http { tls_insecure_skip_verify } }\n" "${HTTPS_PORT}"
+  printf "    }\n"
+  if [[ "${p_https}" != "/" ]]; then
+    printf "    handle_path %s* {\n" "${p_https}"
+    printf "        reverse_proxy https://127.0.0.1:%s { transport http { tls_insecure_skip_verify } }\n" "${HTTPS_PORT}"
+    printf "    }\n"
+  fi
+  if [[ -n "${p_http}" && "${p_http}" != "/" ]]; then
+    printf "    handle_path %s* {\n" "${p_http}"
+    printf "        reverse_proxy http://127.0.0.1:%s\n" "${HTTP_PORT}"
+    printf "    }\n"
+  fi
+  printf "    handle {\n"
+  printf "        reverse_proxy http://127.0.0.1:%s\n" "${port_portal}"
+  printf "    }\n"
+  printf "}\n"
+
+  printf "\n${C_GREEN}${C_BOLD}>>> [C] Full Nginx Config (%s/nginx/starmeet-proxy.conf)${C_RESET}\n" "${INSTALL_DIR}"
+  cat "${INSTALL_DIR}/nginx/starmeet-proxy.conf"
 }
 
 update_env_key() {
@@ -1112,7 +1224,7 @@ cmd_menu() {
     printf "\n${C_BOLD}  [ Service Controls ]${C_RESET}\n"
     printf "   1) Start Service                2) Stop Service\n"
     printf "   3) Restart Service              4) Status & Container Table\n"
-    printf "   5) View Live Logs\n"
+    printf "   5) View Live Logs              21) Full Proxy Guide (Nginx/Caddy/NPM)\n"
     printf "\n${C_BOLD}  [ Separate Edits ]${C_RESET}\n"
     printf "   6) Edit Meet Name               7) Edit Logo (Auto-Resize)\n"
     printf "   8) Edit Primary Color           9) Edit Welcome Subtitle\n"
@@ -1125,7 +1237,7 @@ cmd_menu() {
     printf "  20) Uninstall StarMeet           0) Exit\n\n"
 
     local choice=""
-    read_tty "Choose an option [0-20]: " choice
+    read_tty "Choose an option [0-21]: " choice
     printf "\n"
     case "${choice}" in
       1)  cmd_start || true ;;
@@ -1148,8 +1260,9 @@ cmd_menu() {
       18) cmd_doctor || true ;;
       19) cmd_update || true ;;
       20) cmd_uninstall || true; break ;;
+      21) cmd_proxy_guide || true ;;
       0|q|Q|exit) info "Goodbye!"; break ;;
-      *) warn "Invalid selection '${choice}'. Please pick a number from 0 to 20." ;;
+      *) warn "Invalid selection '${choice}'. Please pick a number from 0 to 21." ;;
     esac
 
     local pause=""
@@ -1168,6 +1281,7 @@ main() {
   case "${cmd}" in
     menu)             cmd_menu ;;
     links)            cmd_links ;;
+    guide|proxy)      cmd_proxy_guide ;;
     start)            cmd_start "$@" ;;
     stop)             cmd_stop "$@" ;;
     restart)          cmd_restart "$@" ;;

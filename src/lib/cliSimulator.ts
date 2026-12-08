@@ -68,23 +68,25 @@ function buildLinksBanner(state: CliSimState): CliOutputLine[] {
   const authLabel = state.enableAuth ? 'ON (Moderators only)' : 'OFF (Open)';
   const lobbyLabel = state.enableLobby ? 'ON' : 'OFF';
   const mods = state.users.length > 0 ? state.users.join(', ') : '(none — run: starmeet user add admin)';
+  const dom = state.domain.trim() || 'meet.example.com';
 
   return [
     makeLine('info', `================================================================`),
-    makeLine('info', `  ${state.appName} — Control Panel & Links  [${statusTag}]`),
+    makeLine('info', `  ${state.appName} — Connection & Proxy Setup Guide  [${statusTag}]`),
     makeLine('info', `================================================================`),
-    makeLine('success', `  Meet URL:       ${meetUrl}`),
-    makeLine('success', `  Portal Panel:   ${portalUrl}`),
-    makeLine('success', `  Admin Panel:    ${adminUrl}`),
-    makeLine('code', `  HTTP Link:      ${httpUrl}`),
-    makeLine('code', `  Media UDP:      ${state.jvbPort}/udp`),
-    makeLine('code', `  Proxy Paths:    Portal=${state.proxyPaths.portal} | Meet=${state.proxyPaths.https} | HTTP=${state.proxyPaths.http || 'none'} | JVB=${state.proxyPaths.jvb}`),
-    makeLine('code', `  Local DB:       /opt/starmeet/data/starmeet.db (SQLite)`),
-    makeLine('code', `  Brand Color:    ${state.primaryColor}  | Theme: ${state.themeMode}  | Lang: ${state.defaultLanguage}`),
-    makeLine('code', `  Subtitle:       ${state.welcomeSubtitle}`),
-    makeLine('code', `  Security:       Auth=${authLabel}  | Lobby=${lobbyLabel}`),
-    makeLine('code', `  Moderators:     ${mods}`),
-    makeLine('code', `  Config File:    /opt/starmeet/.env`),
+    makeLine('warn', `  [1] Proxy Routing Rules for https://${dom}:`),
+    makeLine('success', `    • Portal (${state.portalPort}):  ${state.proxyPaths.portal}  =>  http://127.0.0.1:${state.portalPort}  (WS: ON, auto-bridges Jitsi /libs)`),
+    makeLine('success', `    • Meet   (${state.httpsPort}):  ${state.proxyPaths.https}  =>  https://127.0.0.1:${state.httpsPort}/ (WS: ON, SSL Verify: OFF)`),
+    ...(state.proxyPaths.http
+      ? [makeLine('code', `    • HTTP   (${state.httpPort}):  ${state.proxyPaths.http}  =>  http://127.0.0.1:${state.httpPort}/`)]
+      : []),
+    makeLine('code', `    • JVB WS (${state.jvbPort}):  ${state.proxyPaths.jvb}  =>  https://127.0.0.1:${state.httpsPort}/colibri-ws (WS: ON)`),
+    makeLine('warn', `  [2] Required UDP Media: ${state.jvbPort}/udp direct on Server IP`),
+    makeLine('code', `  [3] Activate Nginx: sudo ln -sf /opt/starmeet/nginx/starmeet-proxy.conf /etc/nginx/sites-enabled/starmeet.conf && sudo nginx -t && sudo systemctl reload nginx`),
+    makeLine('success', `  Meet URL:       ${meetUrl}  | Admin Panel: ${adminUrl}`),
+    makeLine('code', `  Direct Portal:  ${portalUrl} | HTTP: ${httpUrl}`),
+    makeLine('code', `  Security:       Auth=${authLabel} | Lobby=${lobbyLabel} | Mods: ${mods}`),
+    makeLine('code', `  Tip:            Run "starmeet guide" for full Nginx / Caddy / NPM configs`),
     makeLine('info', `================================================================`),
   ];
 }
@@ -365,6 +367,22 @@ export function executeCliCommand(
     case 'admin':
     case 'info': {
       lines.push(...buildLinksBanner(next));
+      break;
+    }
+
+    case 'guide':
+    case 'proxy': {
+      const dom = next.domain.trim() || 'meet.example.com';
+      lines.push(
+        ...buildLinksBanner(next),
+        makeLine('success', `>>> [A] Nginx Proxy Manager (NPM) Setup for ${dom}`),
+        makeLine('code', `  Main Proxy Host: ${dom} -> http://SERVER_IP:${next.portalPort} (WebSockets ON)`),
+        makeLine('code', `  Custom Location ${next.proxyPaths.https}/ -> https://SERVER_IP:${next.httpsPort}/ (WebSockets ON)`),
+        makeLine('code', `  Custom Location ${next.proxyPaths.jvb} -> https://SERVER_IP:${next.httpsPort}/colibri-ws (WebSockets ON)`),
+        makeLine('success', `>>> [B] Caddyfile Snippet for ${dom}`),
+        makeLine('code', `  ${dom} { handle_path ${next.proxyPaths.https}* { reverse_proxy https://127.0.0.1:${next.httpsPort} { transport http { tls_insecure_skip_verify } } } handle { reverse_proxy http://127.0.0.1:${next.portalPort} } }`),
+        makeLine('success', `>>> [C] Full Nginx Config ready at /opt/starmeet/nginx/starmeet-proxy.conf`),
+      );
       break;
     }
 

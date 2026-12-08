@@ -547,6 +547,59 @@ test('per-port proxy paths work across installer, CLI, portal, Jitsi custom-conf
   assert.ok(collision.nextState.history.some((l) => l.kind === 'error' && l.text.includes('cannot be identical')));
 });
 
+test('subpath Jitsi /libs asset fix (Portal internal bridge + Nginx regex) and dynamic terminal Connection Guide are bundled', () => {
+  const files = generateRepositoryFiles({
+    ...DEFAULT_CONFIG,
+    domain: 'meet.starly.me',
+    httpsPort: 998,
+    httpPort: 999,
+    portalPort: 3080,
+    jvbPort: 10000,
+    sslMode: 'reverse-proxy',
+    proxyPaths: {
+      portal: '/',
+      https: '/q',
+      http: '/p',
+      jvb: '/colibri-ws',
+    },
+  });
+  const byPath = new Map(files.map((f) => [f.path, f]));
+
+  // Portal internal Jitsi asset & WebSocket bridge prevents Missing /libs/lib-jitsi-meet.min.js
+  const serverJs = byPath.get('portal/server.js')!.content;
+  assert.ok(serverJs.includes("import https from 'node:https'"));
+  assert.ok(serverJs.includes("import tls from 'node:tls'"));
+  assert.ok(serverJs.includes('resolveJitsiUpstreamPath'));
+  assert.ok(serverJs.includes("'/libs/'"));
+  assert.ok(serverJs.includes('proxyHttpToJitsiWeb'));
+  assert.ok(serverJs.includes("server.on('upgrade'"));
+
+  const compose = byPath.get('docker-compose.yml')!.content;
+  assert.ok(compose.includes('JITSI_WEB_HOST=web'));
+  assert.ok(compose.includes('JITSI_WEB_PORT=443'));
+
+  // Nginx config explicitly routes root-relative Jitsi assets when Meet is on subpath /q
+  const nginxConf = byPath.get('nginx/starmeet-proxy.conf')!.content;
+  assert.ok(nginxConf.includes('location ~ ^/(libs|css|images|static|fonts|lang|sounds|about|admin)/'));
+  assert.ok(nginxConf.includes('location ^~ /q/'));
+  assert.ok(nginxConf.includes('proxy_pass https://127.0.0.1:998;'));
+
+  // CLI outputs complete dynamic Connection Guide + starmeet guide command
+  const cliBin = byPath.get('bin/starmeet')!.content;
+  assert.ok(cliBin.includes('Connection & Proxy Setup Guide'));
+  assert.ok(cliBin.includes('cmd_proxy_guide()'));
+  assert.ok(cliBin.includes('guide|proxy)'));
+  assert.ok(cliBin.includes('Nginx Proxy Manager (NPM)'));
+  assert.ok(cliBin.includes('Caddyfile Snippet'));
+
+  // Simulator supports starmeet guide
+  const cli = createInitialCliState(DEFAULT_CONFIG);
+  const guide = executeCliCommand(cli, 'starmeet guide', DEFAULT_CONFIG).nextState;
+  assert.ok(guide.history.some((l) => l.text.includes('Nginx Proxy Manager')));
+  assert.ok(guide.history.some((l) => l.text.includes('Caddyfile')));
+});
+
+
 
 
 

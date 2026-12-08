@@ -713,45 +713,14 @@ install_cli_and_start() {
     fi
   fi
 
-  # Generate ready-to-use per-port Nginx reverse proxy config
+  # Generate ready-to-use per-port Nginx reverse proxy config & display Complete Connection Guide
   STARMEET_DIR="${INSTALL_DIR}" bash "${INSTALL_DIR}/bin/starmeet" rebuild-branding >/dev/null 2>&1 || true
 
-  local direct_meet_url="https://${SERVER_IP}:${HTTPS_PORT}"
-  [[ "${HTTPS_PORT}" == "443" ]] && direct_meet_url="https://${SERVER_IP}"
-  local https_suffix=""
-  [[ -n "${HTTPS_PROXY_PATH:-}" && "${HTTPS_PROXY_PATH}" != "/" ]] && https_suffix="${HTTPS_PROXY_PATH}"
-  local portal_suffix=""
-  [[ -n "${PORTAL_PROXY_PATH:-}" && "${PORTAL_PROXY_PATH}" != "/" ]] && portal_suffix="${PORTAL_PROXY_PATH}"
-  local final_url="${direct_meet_url}"
-  if [[ -n "${REDIRECT_DOMAIN}" ]]; then
-    if [[ "${SSL_MODE}" == "reverse-proxy" || "${HTTPS_PORT}" == "443" ]]; then
-      final_url="https://${REDIRECT_DOMAIN}${https_suffix}"
-    else
-      final_url="https://${REDIRECT_DOMAIN}:${HTTPS_PORT}${https_suffix}"
-    fi
-  fi
-
   printf "\n${C_GREEN}${C_BOLD}============================================================${C_RESET}\n"
-  printf "${C_GREEN}${C_BOLD}  ${APP_NAME} is now live!${C_RESET}\n"
-  printf "  Server IP:      ${SERVER_IP}\n"
-  if [[ -n "${REDIRECT_DOMAIN}" ]]; then
-    printf "  Proxied Domain: https://${REDIRECT_DOMAIN}  (Per-Port Path Proxy Active)\n"
-    printf "    • Portal (${PORTAL_PORT}): https://${REDIRECT_DOMAIN}${portal_suffix:-/}\n"
-    printf "    • Meet   (${HTTPS_PORT}): https://${REDIRECT_DOMAIN}${https_suffix:-/}\n"
-    if [[ -n "${HTTP_PROXY_PATH:-}" ]]; then
-      printf "    • HTTP   (${HTTP_PORT}):  https://${REDIRECT_DOMAIN}${HTTP_PROXY_PATH}\n"
-    fi
-    printf "    • JVB WS (${JVB_PORT}):   wss://${REDIRECT_DOMAIN}${JVB_PROXY_PATH:-/colibri-ws}\n"
-    printf "    • Nginx Config: ${INSTALL_DIR}/nginx/starmeet-proxy.conf\n"
-  fi
-  printf "  Direct Portal:  http://${SERVER_IP}:${PORTAL_PORT:-${DEFAULT_PORTAL_PORT}}\n"
-  printf "  Direct HTTPS:   ${direct_meet_url}\n"
-  printf "  Admin Panel:    ${final_url%/}/admin/\n"
-  printf "  Direct HTTP:    http://${SERVER_IP}:${HTTP_PORT}\n"
-  printf "  Media UDP:      ${SERVER_IP}:${JVB_PORT}/udp\n"
-  printf "  Local DB:       ${INSTALL_DIR}/data/starmeet.db (SQLite)\n"
-  printf "  CLI Menu:       Run 'starmeet' anytime for full management menu\n"
+  printf "${C_GREEN}${C_BOLD}  ${APP_NAME} is now live! Full Connection Guide below:${C_RESET}\n"
   printf "${C_GREEN}${C_BOLD}============================================================${C_RESET}\n"
+  STARMEET_DIR="${INSTALL_DIR}" bash "${INSTALL_DIR}/bin/starmeet" links || true
+  printf "  CLI Menu:       Run 'starmeet' anytime (or 'starmeet guide' for Nginx/Caddy/NPM configs)\n\n"
 }
 
 main() {
