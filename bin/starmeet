@@ -766,11 +766,30 @@ button[class*="secondary"]:hover,
 }
 
 /* ============================================================================
- * 5. Dialogs & Modals (Settings, Security, Performance, Shortcuts, Embed, Invite)
- *    (Strict Single-Layer on [role="dialog"] ONLY — clean header/content/footer!)
+ * 5. Dialogs & Modals (Settings, Performance, Security, Shortcuts, Embed, Invite)
+ *    CRITICAL: In Jitsi BaseDialog, [role="dialog"] is the FULL-SCREEN fixed
+ *    overlay containing .backdrop + .modal! Style ONLY the inner -modal card!
  * ============================================================================ */
 [role="dialog"],
 [aria-modal="true"] {
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+[role="dialog"] [class$="-backdrop"],
+[role="dialog"] [class*="-backdrop "],
+[aria-modal="true"] [class$="-backdrop"],
+[aria-modal="true"] [class*="-backdrop "] {
+  background-color: rgba(17, 17, 17, 0.58) !important;
+  backdrop-filter: blur(3px) !important;
+}
+
+[role="dialog"] [class$="-modal"],
+[role="dialog"] [class*="-modal "],
+[aria-modal="true"] [class$="-modal"],
+[aria-modal="true"] [class*="-modal "],
+.atlaskit-portal [role="dialog"] [class*="modalDialog"] {
   background-color: var(--starmeet-canvas) !important;
   color: var(--starmeet-ink) !important;
   border: 3px solid var(--starmeet-ink) !important;
@@ -779,40 +798,47 @@ button[class*="secondary"]:hover,
   overflow: hidden !important;
 }
 
-/* Keep ALL inner dialog sub-containers flat & borderless (no concentric boxes!) */
-[role="dialog"] [role="dialog"],
-[role="dialog"] .settings-dialog,
-[role="dialog"] [class*="dialogContainer"],
-[role="dialog"] [class*="baseDialog"],
-[role="dialog"] [class*="settingsDialog"],
-[role="dialog"] [class*="securityDialog"],
-[role="dialog"] [class*="inviteMore"],
-[role="dialog"] [class*="speakerStats"],
-[role="dialog"] [class*="virtualBackground"],
-[role="dialog"] [class*="keyboardShortcuts"],
-[role="dialog"] [class*="embedMeeting"],
-[role="dialog"] [class*="videoQuality"] {
+/* Wipe out Jitsi's dark #141414 / #292929 / #040404 inner surfaces inside modals
+ * using :where() (0 specificity) so our own header/sidebar/card/input !important rules always win! */
+:where(
+  [role="dialog"] [class$="-modal"] div:not([class*="avatar"]):not([class*="Avatar"]):not([class*="toggle"]):not([class*="Toggle"]):not([class*="switch"]):not([class*="Switch"]):not([class*="checkbox"]):not([class*="Checkbox"]):not([class*="slider"]):not([class*="Slider"]):not([class*="meter"]):not([class*="Meter"]):not([class*="preview"]):not([class*="Preview"]),
+  [role="dialog"] [class*="-modal "] div:not([class*="avatar"]):not([class*="Avatar"]):not([class*="toggle"]):not([class*="Toggle"]):not([class*="switch"]):not([class*="Switch"]):not([class*="checkbox"]):not([class*="Checkbox"]):not([class*="slider"]):not([class*="Slider"]):not([class*="meter"]):not([class*="Meter"]):not([class*="preview"]):not([class*="Preview"]),
+  [role="dialog"] [class$="-modal"] section,
+  [role="dialog"] [class*="-modal "] section,
+  [role="dialog"] [class$="-modal"] form,
+  [role="dialog"] [class*="-modal "] form,
+  [role="dialog"] [class$="-modal"] aside,
+  [role="dialog"] [class*="-modal "] aside,
+  [role="dialog"] [class$="-modal"] main,
+  [role="dialog"] [class*="-modal "] main
+) {
   background-color: transparent !important;
-  border: none !important;
   box-shadow: none !important;
 }
 
-[role="dialog"] > div[class*="header"],
+/* Settings Dialog Sidebar (DialogWithTabs) */
+[role="dialog"] [class$="-sidebar"],
+[role="dialog"] [class*="-sidebar "],
+[role="dialog"] [class*="sideBar"] {
+  background-color: #F3EFE6 !important;
+  color: var(--starmeet-ink) !important;
+  border-inline-end: 2px solid var(--starmeet-ink) !important;
+}
+
+/* Modal Header & Settings Sidebar Header */
+[role="dialog"] [class$="-header"],
+[role="dialog"] [class*="-header "],
+[role="dialog"] [class*="sidebarHeader"],
 [role="dialog"] [class*="modalHeader"],
 [role="dialog"] [class*="dialogHeader"] {
   background-color: var(--starmeet-yellow) !important;
   color: var(--starmeet-ink) !important;
   border-bottom: 2px solid var(--starmeet-ink) !important;
-  padding: 14px 20px !important;
 }
 
-[role="dialog"] > div[class*="content"],
-[role="dialog"] [class*="modalContent"] {
-  background-color: var(--starmeet-canvas) !important;
-  color: var(--starmeet-ink) !important;
-}
-
-[role="dialog"] > div[class*="footer"],
+/* Modal Footer */
+[role="dialog"] [class$="-footer"],
+[role="dialog"] [class*="-footer "],
 [role="dialog"] [class*="modalFooter"] {
   background-color: var(--starmeet-canvas) !important;
   color: var(--starmeet-ink) !important;
@@ -838,7 +864,7 @@ button[class*="secondary"]:hover,
   color: var(--starmeet-ink) !important;
 }
 
-/* Text inputs, selects & textareas ONLY (preserves checkboxes, switches & sliders!) */
+/* Text inputs, native selects, Jitsi custom selects & textareas inside Dialogs */
 [role="dialog"] input[type="text"],
 [role="dialog"] input[type="password"],
 [role="dialog"] input[type="email"],
@@ -847,7 +873,9 @@ button[class*="secondary"]:hover,
 [role="dialog"] input[type="number"],
 [role="dialog"] input:not([type]),
 [role="dialog"] textarea,
-[role="dialog"] select {
+[role="dialog"] select,
+[role="dialog"] [class$="-select"],
+[role="dialog"] [class*="-select "] {
   background-color: var(--starmeet-card) !important;
   color: var(--starmeet-ink) !important;
   border: 2px solid var(--starmeet-ink) !important;
@@ -858,6 +886,102 @@ button[class*="secondary"]:hover,
 select option {
   background-color: var(--starmeet-card) !important;
   color: var(--starmeet-ink) !important;
+}
+
+/* Performance Settings (VideoQualityDialog) Slider Card & Tactile Range Slider */
+.video-quality-dialog-slider-container,
+[role="dialog"] [class*="sliderContainer"] {
+  background-color: var(--starmeet-card) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 12px !important;
+  padding: 16px !important;
+}
+
+[role="dialog"] input[type="range"],
+.custom-slider {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  width: 100% !important;
+  height: 10px !important;
+  background: #E4E0D5 !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 999px !important;
+  outline: none !important;
+  cursor: pointer !important;
+}
+
+[role="dialog"] input[type="range"]::-webkit-slider-thumb,
+.custom-slider::-webkit-slider-thumb {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  width: 22px !important;
+  height: 22px !important;
+  background: var(--starmeet-yellow) !important;
+  border: 3px solid var(--starmeet-ink) !important;
+  border-radius: 50% !important;
+  box-shadow: 2px 2px 0 0 var(--starmeet-ink) !important;
+  cursor: pointer !important;
+}
+
+[role="dialog"] input[type="range"]::-moz-range-thumb,
+.custom-slider::-moz-range-thumb {
+  width: 22px !important;
+  height: 22px !important;
+  background: var(--starmeet-yellow) !important;
+  border: 3px solid var(--starmeet-ink) !important;
+  border-radius: 50% !important;
+  box-shadow: 2px 2px 0 0 var(--starmeet-ink) !important;
+  cursor: pointer !important;
+}
+
+/* Switches & Checkboxes inside Settings */
+[role="dialog"] input[type="checkbox"],
+[role="dialog"] input[type="radio"] {
+  accent-color: var(--starmeet-ink) !important;
+}
+
+[role="dialog"] [class*="toggleContainer"] {
+  background-color: #D4D4D8 !important;
+  border: 2px solid var(--starmeet-ink) !important;
+}
+
+[role="dialog"] [class*="toggleContainerOn"],
+[role="dialog"] [role="switch"][aria-checked="true"] {
+  background-color: var(--starmeet-yellow) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+}
+
+[role="dialog"] [class*="toggleContainer"] [class$="-toggle"],
+[role="dialog"] [class*="toggleContainer"] [class*="-toggle "] {
+  background-color: var(--starmeet-ink) !important;
+}
+
+/* Dialog Footer Action Buttons (OK / Cancel) */
+#modal-dialog-ok-button,
+[id*="modal-dialog-ok"] {
+  background-color: var(--starmeet-yellow) !important;
+  color: var(--starmeet-ink) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 10px !important;
+  box-shadow: 3px 3px 0 0 var(--starmeet-ink) !important;
+  font-weight: 900 !important;
+}
+
+#modal-dialog-cancel-button,
+[id*="modal-dialog-cancel"],
+[role="dialog"] button[class*="tertiary"] {
+  background-color: var(--starmeet-card) !important;
+  color: var(--starmeet-ink) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 10px !important;
+  box-shadow: 2px 2px 0 0 var(--starmeet-ink) !important;
+  font-weight: 800 !important;
+}
+
+#modal-dialog-cancel-button:hover,
+[id*="modal-dialog-cancel"]:hover,
+[role="dialog"] button[class*="tertiary"]:hover {
+  background-color: var(--starmeet-yellow) !important;
 }
 
 /* Clean close icon buttons inside dialogs & sidebars */
@@ -885,26 +1009,36 @@ select option {
 
 /* Tabs across Settings, Chat & Polls */
 [role="tab"],
-[class*="tabButton"] {
+[class*="tabButton"],
+[role="dialog"] [class$="-sidebar"] button,
+[role="dialog"] [class*="-sidebar "] button {
   background-color: transparent !important;
   color: var(--starmeet-ink) !important;
   border: 2px solid transparent !important;
-  border-radius: 8px !important;
+  border-radius: 10px !important;
   font-weight: 800 !important;
   box-shadow: none !important;
 }
 
 [role="tab"]:hover,
-[class*="tabButton"]:hover {
-  background-color: rgba(17, 17, 17, 0.06) !important;
+[class*="tabButton"]:hover,
+[role="dialog"] [class$="-sidebar"] button:hover,
+[role="dialog"] [class*="-sidebar "] button:hover {
+  background-color: var(--starmeet-card) !important;
+  border-color: var(--starmeet-ink) !important;
 }
 
 [role="tab"][aria-selected="true"],
 [class*="tabButton"][aria-selected="true"],
-[role="tab"][class*="selected"] {
+[role="tab"][class*="selected"],
+[role="dialog"] [class$="-sidebar"] button[aria-selected="true"],
+[role="dialog"] [class*="-sidebar "] button[aria-selected="true"],
+[role="dialog"] [class$="-sidebar"] button[class*="selected"],
+[role="dialog"] [class*="-sidebar "] button[class*="selected"] {
   background-color: var(--starmeet-yellow) !important;
   color: var(--starmeet-ink) !important;
   border-color: var(--starmeet-ink) !important;
+  box-shadow: 2px 2px 0 0 var(--starmeet-ink) !important;
   font-weight: 900 !important;
 }
 
@@ -1313,7 +1447,7 @@ EOF
 <link rel="icon" type="image/x-icon" href="favicon.ico" />
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
-<link rel="stylesheet" href="css/custom.css?v=nb5" />
+<link rel="stylesheet" href="css/custom.css?v=nb6" />
 <script>window.__STARMEET_BRAND__ = { name: '${safe_app_js}', sub: '${safe_sub_js}' };</script>
 EOF
   cat >> "${INSTALL_DIR}/branding/head.html" <<'STARMEET_HEAD_JS'
