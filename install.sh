@@ -765,29 +765,11 @@ button[class*="secondary"]:hover,
 
 /* ============================================================================
  * 5. Dialogs & Modals (Settings, Performance, Security, Shortcuts, Embed, Invite)
- *    CRITICAL: In Jitsi BaseDialog, [role="dialog"] is the FULL-SCREEN fixed
- *    overlay containing .backdrop + .modal! Style ONLY the inner -modal card!
+ *    In Jitsi BaseDialog, [role="dialog"] IS the centered modal card itself!
+ *    Style it solid #FAF7F0 and flatten all dark #141414 inner wrappers cleanly.
  * ============================================================================ */
 [role="dialog"],
 [aria-modal="true"] {
-  background-color: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
-}
-
-[role="dialog"] [class$="-backdrop"],
-[role="dialog"] [class*="-backdrop "],
-[aria-modal="true"] [class$="-backdrop"],
-[aria-modal="true"] [class*="-backdrop "] {
-  background-color: rgba(17, 17, 17, 0.58) !important;
-  backdrop-filter: blur(3px) !important;
-}
-
-[role="dialog"] [class$="-modal"],
-[role="dialog"] [class*="-modal "],
-[aria-modal="true"] [class$="-modal"],
-[aria-modal="true"] [class*="-modal "],
-.atlaskit-portal [role="dialog"] [class*="modalDialog"] {
   background-color: var(--starmeet-canvas) !important;
   color: var(--starmeet-ink) !important;
   border: 3px solid var(--starmeet-ink) !important;
@@ -796,19 +778,14 @@ button[class*="secondary"]:hover,
   overflow: hidden !important;
 }
 
-/* Wipe out Jitsi's dark #141414 / #292929 / #040404 inner surfaces inside modals
- * using :where() (0 specificity) so our own header/sidebar/card/input !important rules always win! */
+/* Wipe out Jitsi's dark #141414 / #292929 / #040404 inner surfaces inside dialogs
+ * using :where() (0 specificity) so our header/sidebar/input/button rules always win! */
 :where(
-  [role="dialog"] [class$="-modal"] div:not([class*="avatar"]):not([class*="Avatar"]):not([class*="toggle"]):not([class*="Toggle"]):not([class*="switch"]):not([class*="Switch"]):not([class*="checkbox"]):not([class*="Checkbox"]):not([class*="slider"]):not([class*="Slider"]):not([class*="meter"]):not([class*="Meter"]):not([class*="preview"]):not([class*="Preview"]),
-  [role="dialog"] [class*="-modal "] div:not([class*="avatar"]):not([class*="Avatar"]):not([class*="toggle"]):not([class*="Toggle"]):not([class*="switch"]):not([class*="Switch"]):not([class*="checkbox"]):not([class*="Checkbox"]):not([class*="slider"]):not([class*="Slider"]):not([class*="meter"]):not([class*="Meter"]):not([class*="preview"]):not([class*="Preview"]),
-  [role="dialog"] [class$="-modal"] section,
-  [role="dialog"] [class*="-modal "] section,
-  [role="dialog"] [class$="-modal"] form,
-  [role="dialog"] [class*="-modal "] form,
-  [role="dialog"] [class$="-modal"] aside,
-  [role="dialog"] [class*="-modal "] aside,
-  [role="dialog"] [class$="-modal"] main,
-  [role="dialog"] [class*="-modal "] main
+  [role="dialog"] div:not([class*="avatar"]):not([class*="Avatar"]):not([class*="toggle"]):not([class*="Toggle"]):not([class*="switch"]):not([class*="Switch"]):not([class*="checkbox"]):not([class*="Checkbox"]):not([class*="meter"]):not([class*="Meter"]):not([class*="preview"]):not([class*="Preview"]):not([class*="track"]):not([class*="Track"]):not([class*="dot"]):not([class*="Dot"]):not([class*="tick"]):not([class*="Tick"]),
+  [role="dialog"] section,
+  [role="dialog"] form,
+  [role="dialog"] aside,
+  [role="dialog"] main
 ) {
   background-color: transparent !important;
   box-shadow: none !important;
@@ -886,26 +863,28 @@ select option {
   color: var(--starmeet-ink) !important;
 }
 
-/* Performance Settings (VideoQualityDialog) Slider Card & Tactile Range Slider */
+/* Performance Settings (VideoQualityDialog) — single aligned slider on clean cream surface */
 .video-quality-dialog-slider-container,
 [role="dialog"] [class*="sliderContainer"] {
-  background-color: var(--starmeet-card) !important;
-  border: 2px solid var(--starmeet-ink) !important;
-  border-radius: 12px !important;
-  padding: 16px !important;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
 }
 
 [role="dialog"] input[type="range"],
 .custom-slider {
   -webkit-appearance: none !important;
   appearance: none !important;
-  width: 100% !important;
-  height: 10px !important;
-  background: #E4E0D5 !important;
-  border: 2px solid var(--starmeet-ink) !important;
-  border-radius: 999px !important;
+  background: transparent !important;
+  border: none !important;
   outline: none !important;
   cursor: pointer !important;
+}
+
+[role="dialog"] input[type="range"]::-webkit-slider-runnable-track,
+.custom-slider::-webkit-slider-runnable-track {
+  background: transparent !important;
+  border: none !important;
 }
 
 [role="dialog"] input[type="range"]::-webkit-slider-thumb,
@@ -936,6 +915,10 @@ select option {
 [role="dialog"] input[type="checkbox"],
 [role="dialog"] input[type="radio"] {
   accent-color: var(--starmeet-ink) !important;
+}
+
+[role="dialog"] [class*="checkbox"] {
+  border-color: var(--starmeet-ink) !important;
 }
 
 [role="dialog"] [class*="toggleContainer"] {
@@ -1161,20 +1144,39 @@ select option {
   fill: var(--starmeet-ink) !important;
 }
 
-/* Remove extra badges next to the meeting timer (participants count, insecure warning, HD/E2EE) */
+.subject-info-container:empty,
+[data-starmeet-hidden="1"] {
+  display: none !important;
+}
+
+.subject-info-container > div:not(.starmeet-live-timer),
+.subject-text--container,
+[class*="subjectText"] {
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+/* Remove extra badges next to the meeting timer (speedometer quality icon, participants count, insecure warning, E2EE) */
+#videoResolutionLabel,
+[id*="videoResolution"],
 .subject .participants-count,
 .subject [class*="participantsCount"],
 .subject [class*="insecureRoomName"],
 .subject [class*="videoQuality"],
+.subject [class*="VideoQuality"],
 .subject [class*="e2ee"],
 .subject-info-container .participants-count,
 .subject-info-container [class*="participantsCount"],
 .subject-info-container [class*="insecureRoomName"],
 .subject-info-container [class*="videoQuality"],
+.subject-info-container [class*="VideoQuality"],
 .subject-info-container [class*="e2ee"],
+.subject-info-container [role="button"],
 [class*="conferenceInfo"] [class*="participantsCount"],
 [class*="conferenceInfo"] [class*="insecureRoomName"],
-[class*="conferenceInfo"] [class*="videoQuality"] {
+[class*="conferenceInfo"] [class*="videoQuality"],
+[class*="conferenceInfo"] [id*="videoResolution"] {
   display: none !important;
 }
 
@@ -1445,7 +1447,7 @@ EOF
 <link rel="icon" type="image/x-icon" href="favicon.ico" />
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
-<link rel="stylesheet" href="css/custom.css?v=nb6" />
+<link rel="stylesheet" href="css/custom.css?v=nb7" />
 <script>window.__STARMEET_BRAND__ = { name: '${safe_app_js}', sub: '${safe_sub_js}' };</script>
 EOF
   cat >> "${INSTALL_DIR}/branding/head.html" <<'STARMEET_HEAD_JS'
@@ -1677,9 +1679,36 @@ EOF
       }
     }
 
+    function cleanTopSubjectBar() {
+      var boxes = document.querySelectorAll('.subject-info-container');
+      for (var i = 0; i < boxes.length; i++) {
+        var box = boxes[i];
+        // Hide empty sibling container (e.g. empty alwaysVisible pill stub on the left)
+        var text = (box.textContent || '').trim();
+        if (!text && !box.querySelector('.starmeet-live-timer')) {
+          box.setAttribute('data-starmeet-hidden', '1');
+          continue;
+        }
+        box.removeAttribute('data-starmeet-hidden');
+        // Hide icon-only badges sitting next to the meeting timer (e.g. speedometer quality icon)
+        var kids = box.children;
+        for (var k = 0; k < kids.length; k++) {
+          var kid = kids[k];
+          if (kid.classList && kid.classList.contains('starmeet-live-timer')) continue;
+          if (kid.querySelector && kid.querySelector('.starmeet-live-timer')) continue;
+          if (kid.getAttribute && kid.getAttribute('data-starmeet-raw-timer') === '1') continue;
+          var kidText = (kid.textContent || '').trim();
+          if (!kidText && kid.querySelector && kid.querySelector('svg')) {
+            kid.setAttribute('data-starmeet-hidden', '1');
+          }
+        }
+      }
+    }
+
     function runAll() {
       applyBrand();
       syncConferenceTimer();
+      cleanTopSubjectBar();
     }
 
     measureServerSkew();

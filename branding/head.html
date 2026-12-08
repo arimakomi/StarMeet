@@ -2,7 +2,7 @@
 <link rel="icon" type="image/x-icon" href="favicon.ico" />
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
-<link rel="stylesheet" href="css/custom.css?v=nb6" />
+<link rel="stylesheet" href="css/custom.css?v=nb7" />
 <script>window.__STARMEET_BRAND__ = { name: 'StarMeet', sub: 'پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا' };</script>
 <script>
   (function () {
@@ -232,9 +232,36 @@
       }
     }
 
+    function cleanTopSubjectBar() {
+      var boxes = document.querySelectorAll('.subject-info-container');
+      for (var i = 0; i < boxes.length; i++) {
+        var box = boxes[i];
+        // Hide empty sibling container (e.g. empty alwaysVisible pill stub on the left)
+        var text = (box.textContent || '').trim();
+        if (!text && !box.querySelector('.starmeet-live-timer')) {
+          box.setAttribute('data-starmeet-hidden', '1');
+          continue;
+        }
+        box.removeAttribute('data-starmeet-hidden');
+        // Hide icon-only badges sitting next to the meeting timer (e.g. speedometer quality icon)
+        var kids = box.children;
+        for (var k = 0; k < kids.length; k++) {
+          var kid = kids[k];
+          if (kid.classList && kid.classList.contains('starmeet-live-timer')) continue;
+          if (kid.querySelector && kid.querySelector('.starmeet-live-timer')) continue;
+          if (kid.getAttribute && kid.getAttribute('data-starmeet-raw-timer') === '1') continue;
+          var kidText = (kid.textContent || '').trim();
+          if (!kidText && kid.querySelector && kid.querySelector('svg')) {
+            kid.setAttribute('data-starmeet-hidden', '1');
+          }
+        }
+      }
+    }
+
     function runAll() {
       applyBrand();
       syncConferenceTimer();
+      cleanTopSubjectBar();
     }
 
     measureServerSkew();
