@@ -1,31 +1,59 @@
 /* ==============================================================================
- * StarMeet Custom Branding Stylesheet
- * Primary Color: #2563EB | Theme: dark
- * Repository: https://github.com/arimakomi/starmeet
+ * StarMeet Neo-Brutalism Theme for Jitsi Meet
+ * Primary Color: #2563EB | Accent: #FFE600 | Ink: #111111
  * ============================================================================== */
 
-/* Persian / RTL Typography & Layout Support */
-@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700&display=swap');
+/* Persian / RTL Typography */
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap');
 
-html[lang^="fa"],
-body.welcome-page {
+html, body, button, input, textarea {
   font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif !important;
 }
 
 :root {
   --starmeet-primary: #2563EB;
   --starmeet-primary-hover: #1F53C5;
-  --starmeet-primary-active: #1B47A9;
   --starmeet-on-primary: #FFFFFF;
-  --starmeet-surface: #0F1C3C;
-  --starmeet-card: #111827;
-  --starmeet-text: #F8FAFC;
+  --starmeet-yellow: #FFE600;
+  --starmeet-mint: #A7F3D0;
+  --starmeet-lilac: #DDD6FE;
+  --starmeet-ink: #111111;
+  --starmeet-canvas: #FAF7F0;
 }
 
-/* Welcome Page Hero Backdrop */
-.welcome .header {
-  background: linear-gradient(135deg, #0F1C3C 0%, #1B47A9 100%) !important;
-  color: #F8FAFC !important;
+/* Neo-Brutalism Dotted Warm Off-White Welcome & Pre-Join Canvas */
+body.welcome-page,
+.welcome,
+.welcome .header,
+.premeeting-screen {
+  background-color: var(--starmeet-canvas) !important;
+  background-image: radial-gradient(#11111118 1px, transparent 1px) !important;
+  background-size: 20px 20px !important;
+  color: var(--starmeet-ink) !important;
+}
+
+.welcome .header .header-text-title,
+.welcome .header .header-text-subtitle,
+.premeeting-screen .title {
+  color: var(--starmeet-ink) !important;
+  font-weight: 900 !important;
+}
+
+.welcome .header #enter_room,
+.premeeting-screen .content {
+  background: #FFFFFF !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 5px 5px 0 0 var(--starmeet-ink) !important;
+  border-radius: 12px !important;
+}
+
+.welcome .header .enter-room-input-container input,
+.premeeting-screen input[type="text"] {
+  background: #FFFFFF !important;
+  color: var(--starmeet-ink) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 8px !important;
+  font-weight: 700 !important;
 }
 
 /* Primary Buttons & Call-to-Actions */
@@ -33,16 +61,83 @@ body.welcome-page {
 .primary-button,
 [data-testid="prejoin.joinMeeting"],
 button[class*="primary"] {
-  background-color: var(--starmeet-primary) !important;
-  border-color: var(--starmeet-primary) !important;
-  color: var(--starmeet-on-primary) !important;
-  transition: background-color 150ms ease, transform 150ms ease !important;
+  background-color: var(--starmeet-yellow) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  color: var(--starmeet-ink) !important;
+  font-weight: 900 !important;
+  border-radius: 10px !important;
+  box-shadow: 3px 3px 0 0 var(--starmeet-ink) !important;
+  transition: transform 140ms ease, box-shadow 140ms ease !important;
 }
 
 .welcome .welcome-page-button:hover,
 .primary-button:hover,
 [data-testid="prejoin.joinMeeting"]:hover {
-  background-color: var(--starmeet-primary-hover) !important;
+  transform: translate(-1px, -1px) !important;
+  box-shadow: 4px 4px 0 0 var(--starmeet-ink) !important;
+}
+
+/* In-Meeting Floating Neo-Brutalism Toolbar */
+.toolbox-content-items {
+  background-color: var(--starmeet-canvas) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 4px 4px 0 0 var(--starmeet-ink) !important;
+  border-radius: 12px !important;
+  padding: 6px 10px !important;
+}
+
+.toolbox-button .toolbox-icon {
+  background-color: #FFFFFF !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 8px !important;
+  color: var(--starmeet-ink) !important;
+}
+
+.toolbox-button .toolbox-icon svg {
+  fill: var(--starmeet-ink) !important;
+}
+
+.toolbox-button[aria-pressed="true"] .toolbox-icon,
+.toolbox-icon.toggled {
+  background-color: var(--starmeet-yellow) !important;
+  color: var(--starmeet-ink) !important;
+}
+
+.toolbox-button .hangup-button,
+.hangup-button {
+  background-color: #EF4444 !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 2px 2px 0 0 var(--starmeet-ink) !important;
+}
+
+/* Meeting Subject Header Badge */
+.subject-info-container,
+.subject {
+  background-color: var(--starmeet-yellow) !important;
+  color: var(--starmeet-ink) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 3px 3px 0 0 var(--starmeet-ink) !important;
+  border-radius: 10px !important;
+  font-weight: 900 !important;
+}
+
+/* Video Tiles & Active Speaker Highlight */
+.videocontainer {
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 10px !important;
+}
+
+.videocontainer.active-speaker {
+  border: 3px solid var(--starmeet-yellow) !important;
+  box-shadow: 0 0 0 2px var(--starmeet-ink) !important;
+}
+
+/* Chat, Participants Pane & Dialogs */
+#sideToolbarContainer,
+.participants_pane,
+.atlaskit-portal [role="dialog"] {
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 4px 4px 0 0 var(--starmeet-ink) !important;
 }
 
 /* Normalized Watermark Placement */
@@ -55,12 +150,6 @@ button[class*="primary"] {
   height: 46px !important;
   top: 20px !important;
   left: 24px !important;
-}
-
-/* Focus Rings & Active Toolbar Highlights */
-.toolbox-button[aria-pressed="true"] .toolbox-icon {
-  background-color: var(--starmeet-primary) !important;
-  color: var(--starmeet-on-primary) !important;
 }
 
 input:focus-visible,

@@ -115,8 +115,12 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('register');
 
-  // Interactive Live Room Preview Modal state
-  const [activeRoomSlug, setActiveRoomSlug] = useState<string | null>(null);
+  // Interactive Live Room Preview Modal state (synced displayName + meeting title)
+  const [activeRoom, setActiveRoom] = useState<{
+    slug: string;
+    title: string;
+    displayName: string;
+  } | null>(null);
   const [roomMicMuted, setRoomMicMuted] = useState(false);
   const [roomCamOff, setRoomCamOff] = useState(false);
   const [roomScreenShare, setRoomScreenShare] = useState(false);
@@ -255,7 +259,7 @@ export default function App() {
   };
 
   const handleOpenAuth = (mode: 'login' | 'register') => {
-    setAuthModalMode(portalDb.users.length === 0 ? 'register' : mode);
+    setAuthModalMode(mode);
     setAuthModalOpen(true);
     setMobileMenuOpen(false);
   };
@@ -273,11 +277,7 @@ export default function App() {
     setCurrentUser(res.user);
     setSessionToken(res.sessionToken ?? null);
     setActiveView('panel');
-    showNotice(
-      res.user.role === 'admin'
-        ? `حساب مدیر کل برای ${res.user.fullName} ساخته شد و وارد پنل شدید.`
-        : `خوش آمدید ${res.user.fullName}! وارد پنل کاربری شدید.`,
-    );
+    showNotice(`خوش آمدید ${res.user.fullName}! وارد پنل جلسات شدید.`);
     return null;
   };
 
@@ -304,10 +304,15 @@ export default function App() {
     showNotice('با موفقیت از حساب کاربری خارج شدید.');
   };
 
-  const handleJoinRoom = (slug: string) => {
-    const actorName = currentUser?.fullName ?? 'مهمان';
-    setPortalDb((prev) => incrementRoomSession(prev, actorName, slug));
-    setActiveRoomSlug(slug);
+  const handleJoinRoom = (payload: { slug: string; title?: string; displayName?: string }) => {
+    const cleanDisplayName = (payload.displayName || currentUser?.fullName || 'میزبان جلسه').trim();
+    const cleanTitle = (payload.title || payload.slug).trim();
+    setPortalDb((prev) => incrementRoomSession(prev, cleanDisplayName, payload.slug));
+    setActiveRoom({
+      slug: payload.slug,
+      title: cleanTitle,
+      displayName: cleanDisplayName,
+    });
     setRoomMicMuted(false);
     setRoomCamOff(false);
     setRoomScreenShare(false);
@@ -465,12 +470,24 @@ export default function App() {
     showNotice(`فایل ${config.repoName}-repo.zip با ${entries.length} فایل دانلود شد.`);
   };
 
-  const activeRoomLink = activeRoomSlug ? `${meetBaseUrl}/${activeRoomSlug}` : '';
+  const activeRoomInviteLink = activeRoom ? `${meetBaseUrl}/${encodeURIComponent(activeRoom.slug)}` : '';
+  const activeRoomSyncedJitsiUrl = useMemo(() => {
+    if (!activeRoom) return '';
+    const hashParts = [
+      `userInfo.displayName=${encodeURIComponent(JSON.stringify(activeRoom.displayName))}`,
+      `config.subject=${encodeURIComponent(JSON.stringify(activeRoom.title))}`,
+      'config.prejoinConfig.enabled=true',
+    ];
+    if (currentUser?.email) {
+      hashParts.push(`userInfo.email=${encodeURIComponent(JSON.stringify(currentUser.email))}`);
+    }
+    return `${activeRoomInviteLink}#${hashParts.join('&')}`;
+  }, [activeRoom, activeRoomInviteLink, currentUser]);
 
   const handleCopyActiveRoomLink = async () => {
-    if (!activeRoomLink) return;
+    if (!activeRoomInviteLink) return;
     try {
-      await navigator.clipboard.writeText(activeRoomLink);
+      await navigator.clipboard.writeText(activeRoomInviteLink);
       setRoomLinkCopied(true);
       setTimeout(() => setRoomLinkCopied(false), 1800);
     } catch {
@@ -565,7 +582,7 @@ export default function App() {
             ) : (
               <button
                 type="button"
-                onClick={() => handleOpenAuth(portalDb.users.length === 0 ? 'register' : 'login')}
+                onClick={() => handleOpenAuth('login')}
                 data-testid="topbar-auth-cta"
                 className="nb-btn bg-[#FFE600] text-[#111111] px-4 py-2 text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer"
               >
@@ -618,11 +635,9 @@ export default function App() {
           <PortalLandingView
             config={config}
             brandLogoUrl={brandLogoUrl}
-            db={portalDb}
             currentUser={currentUser}
             onOpenAuth={handleOpenAuth}
             onOpenPanel={() => handleNavigate('panel')}
-            onOpenStudio={() => handleNavigate('studio')}
             onJoinRoom={handleJoinRoom}
           />
         )}
@@ -655,14 +670,10 @@ export default function App() {
                   <Lock className="w-6 h-6 text-[#111111]" aria-hidden="true" />
                 </div>
                 <h1 className="text-2xl font-black text-[#111111]">
-                  {portalDb.users.length === 0
-                    ? 'اولین حساب مدیر محلی را بسازید'
-                    : 'ورود به پنل مدیریت و جلسات'}
+                  ورود به پنل جلسات و اتاق‌های شما
                 </h1>
                 <p className="text-sm font-medium text-[#525252] leading-7">
-                  {portalDb.users.length === 0
-                    ? 'تمام داده‌ها و حساب‌ها روی دیتابیس محلی SQLite ذخیره می‌شوند. اولین کاربری که ثبت‌نام کند به‌صورت خودکار مدیر کل (Admin) سرور خواهد شد.'
-                    : 'برای مدیریت اتاق‌ها، زمان‌بندی جلسات، کاربران و مشاهده وضعیت دیتابیس محلی وارد حساب کاربری خود شوید یا حساب جدید بسازید.'}
+                  برای ساخت اتاق‌های دائمی، زمان‌بندی جلسات، ارسال دعوت‌نامه و همگام‌سازی خودکار نام شما در تماس‌های ویدیویی، وارد حساب کاربری خود شوید یا رایگان ثبت‌نام کنید.
                 </p>
                 <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
                   <button
@@ -671,19 +682,15 @@ export default function App() {
                     className="nb-btn bg-[#FFE600] text-[#111111] px-5 py-3 text-sm font-extrabold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <UserPlus className="w-4 h-4" aria-hidden="true" />
-                    <span>
-                      {portalDb.users.length === 0 ? 'ثبت‌نام مدیر کل (Admin)' : 'ثبت‌نام کاربر جدید'}
-                    </span>
+                    <span>ثبت‌نام رایگان</span>
                   </button>
-                  {portalDb.users.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => handleOpenAuth('login')}
-                      className="nb-btn bg-white text-[#111111] px-5 py-3 text-sm font-extrabold whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      ورود به حساب
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAuth('login')}
+                    className="nb-btn bg-white text-[#111111] px-5 py-3 text-sm font-extrabold whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    ورود به حساب کاربری
+                  </button>
                 </div>
               </section>
             )}
@@ -782,35 +789,41 @@ export default function App() {
       <PortalAuthModal
         isOpen={authModalOpen}
         initialMode={authModalMode}
-        needsFirstAdmin={portalDb.users.length === 0}
         config={config}
         onClose={() => setAuthModalOpen(false)}
         onRegister={handleRegister}
         onLogin={handleLogin}
       />
 
-      {/* Interactive Live Room Preview Modal */}
-      {activeRoomSlug && (
+      {/* Interactive Live Room Preview Modal — Neo-Brutalism Jitsi Meet Theme */}
+      {activeRoom && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111111]/75"
           role="dialog"
           aria-modal="true"
-          aria-label="پیش‌نمایش اتاق جلسه"
+          aria-label="پیش‌نمایش اتاق جلسه ویدیویی"
+          data-testid="live-room-modal"
         >
-          <div className="w-full max-w-2xl nb-card bg-[#111111] text-white overflow-hidden">
-            <div className="px-5 py-3.5 bg-white text-[#111111] border-b-2 border-[#111111] flex items-center justify-between gap-3">
+          <div className="w-full max-w-2xl nb-card rounded-xl bg-[#FAF7F0] text-[#111111] overflow-hidden">
+            {/* Neo-Brutalist Jitsi Top Subject Bar */}
+            <div className="px-5 py-3.5 bg-[#FFE600] text-[#111111] border-b-2 border-[#111111] flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span
-                  className="w-6 h-6 rounded border-2 border-[#111111] flex items-center justify-center text-xs font-black shrink-0"
+                  className="w-7 h-7 rounded-md border-2 border-[#111111] flex items-center justify-center text-xs font-black shrink-0"
                   style={{ backgroundColor: palette.base, color: palette.textOnPrimary }}
                   aria-hidden="true"
                 >
                   {displayBrandName.slice(0, 1).toUpperCase()}
                 </span>
                 <div className="min-w-0">
-                  <div className="text-sm font-black truncate">{displayBrandName}</div>
-                  <div className="text-[11px] font-mono text-[#525252] truncate" dir="ltr">
-                    {activeRoomLink}
+                  <div
+                    className="text-sm font-black truncate"
+                    data-testid="room-modal-subject"
+                  >
+                    {activeRoom.title}
+                  </div>
+                  <div className="text-[11px] font-mono text-neutral-900 truncate" dir="ltr">
+                    {activeRoomInviteLink}
                   </div>
                 </div>
               </div>
@@ -818,7 +831,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleCopyActiveRoomLink}
-                  className="nb-btn bg-[#FFE600] text-[#111111] px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                  className="nb-btn bg-white text-[#111111] px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
                 >
                   {roomLinkCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>{roomLinkCopied ? 'لینک کپی شد' : 'کپی لینک دعوت'}</span>
@@ -826,50 +839,68 @@ export default function App() {
                 <button
                   type="button"
                   aria-label="بستن اتاق"
-                  onClick={() => setActiveRoomSlug(null)}
-                  className="p-1.5 bg-[#FAF7F0] border-2 border-[#111111] rounded-md text-[#111111] cursor-pointer"
+                  onClick={() => setActiveRoom(null)}
+                  className="p-1.5 bg-white border-2 border-[#111111] rounded-md text-[#111111] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            <div className="p-6 space-y-5">
+            {/* Neo-Brutalist Dotted Video Stage */}
+            <div className="p-6 nb-canvas space-y-5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="rounded-lg border-2 border-white/25 bg-[#1D1D1D] p-6 flex flex-col items-center justify-center min-h-[180px] text-center">
+                <div className="rounded-xl border-2 border-[#111111] bg-white p-6 shadow-[4px_4px_0_#FFE600] flex flex-col items-center justify-center min-h-[190px] text-center">
                   <div
-                    className="w-14 h-14 rounded-md border-2 border-[#111111] flex items-center justify-center text-lg font-black mb-3"
-                    style={{ backgroundColor: roomCamOff ? '#525252' : '#FFE600', color: '#111111' }}
+                    className="w-14 h-14 rounded-lg border-2 border-[#111111] flex items-center justify-center text-lg font-black mb-3"
+                    style={{
+                      backgroundColor: roomCamOff ? '#E5E7EB' : palette.base,
+                      color: roomCamOff ? '#111111' : palette.textOnPrimary,
+                    }}
                   >
-                    {(currentUser?.fullName ?? 'شما').slice(0, 1).toUpperCase()}
+                    {activeRoom.displayName.slice(0, 1).toUpperCase()}
                   </div>
-                  <div className="text-sm font-extrabold text-white">
-                    {currentUser?.fullName ?? 'شما (میزبان جلسه)'}
+                  <div
+                    className="text-sm font-black text-[#111111]"
+                    data-testid="room-modal-display-name"
+                  >
+                    {activeRoom.displayName}
                   </div>
-                  <div className="text-xs text-neutral-400 mt-1">
-                    {roomCamOff ? 'دوربین خاموش است' : 'دوربین فعال — کیفیت HD محلی'}
+                  <div className="text-xs font-bold text-neutral-600 mt-1">
+                    {roomCamOff ? 'دوربین خاموش است' : 'دوربین فعال — کیفیت HD'}
                   </div>
                 </div>
 
-                <div className="rounded-lg border-2 border-white/25 bg-[#1D1D1D] p-6 flex flex-col items-center justify-center min-h-[180px] text-center">
-                  <div className="w-14 h-14 rounded-md border-2 border-[#111111] bg-[#A7F3D0] text-[#111111] flex items-center justify-center text-lg font-black mb-3">
-                    {roomScreenShare ? '🖥️' : 'S'}
+                <div className="rounded-xl border-2 border-[#111111] bg-white p-6 shadow-[4px_4px_0_#111111] flex flex-col items-center justify-center min-h-[190px] text-center">
+                  <div className="w-14 h-14 rounded-lg border-2 border-[#111111] bg-[#A7F3D0] text-[#111111] flex items-center justify-center text-lg font-black mb-3">
+                    {roomScreenShare ? <MonitorUp className="w-6 h-6" aria-hidden="true" /> : 'S'}
                   </div>
-                  <div className="text-sm font-extrabold text-white">
-                    {roomScreenShare ? 'در حال اشتراک‌گذاری صفحه نمایش' : 'منتظر پیوستن شرکت‌کنندگان'}
+                  <div className="text-sm font-black text-[#111111]">
+                    {roomScreenShare ? 'در حال اشتراک‌گذاری صفحه‌نمایش' : 'منتظر پیوستن شرکت‌کنندگان'}
                   </div>
-                  <div className="text-xs text-neutral-400 mt-1 font-mono" dir="ltr">
-                    /{activeRoomSlug}
+                  <div className="text-xs font-mono text-neutral-600 mt-1" dir="ltr">
+                    /{activeRoom.slug}
                   </div>
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              {/* Synced Jitsi Hash Link Strip */}
+              <div className="bg-white border-2 border-[#111111] rounded-lg px-3.5 py-2.5 text-[11px] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="font-extrabold text-neutral-900 whitespace-nowrap">
+                  همگام‌سازی خودکار نام و موضوع با Jitsi:
+                </span>
+                <code className="font-mono text-neutral-700 truncate" dir="ltr" data-testid="room-modal-synced-url">
+                  {activeRoomSyncedJitsiUrl}
+                </code>
+              </div>
+
+              {/* Neo-Brutalist Floating Jitsi Toolbox */}
+              <div className="bg-white border-2 border-[#111111] rounded-xl p-3 shadow-[4px_4px_0_#111111] flex flex-wrap items-center justify-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => setRoomMicMuted((v) => !v)}
-                  className={`px-4 py-2.5 text-xs font-extrabold rounded-md border-2 border-[#111111] inline-flex items-center gap-2 cursor-pointer ${
-                    roomMicMuted ? 'bg-[#FECACA] text-[#111111]' : 'bg-white text-[#111111]'
+                  className={`nb-btn px-4 py-2 text-xs font-extrabold rounded-lg inline-flex items-center gap-2 cursor-pointer ${
+                    roomMicMuted ? 'bg-[#FCA5A5] text-[#111111]' : 'bg-[#FAF7F0] text-[#111111]'
                   }`}
                 >
                   {roomMicMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
@@ -879,8 +910,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setRoomCamOff((v) => !v)}
-                  className={`px-4 py-2.5 text-xs font-extrabold rounded-md border-2 border-[#111111] inline-flex items-center gap-2 cursor-pointer ${
-                    roomCamOff ? 'bg-[#FECACA] text-[#111111]' : 'bg-white text-[#111111]'
+                  className={`nb-btn px-4 py-2 text-xs font-extrabold rounded-lg inline-flex items-center gap-2 cursor-pointer ${
+                    roomCamOff ? 'bg-[#FCA5A5] text-[#111111]' : 'bg-[#FAF7F0] text-[#111111]'
                   }`}
                 >
                   {roomCamOff ? <VideoOff className="w-4 h-4" /> : <Video className="w-4 h-4" />}
@@ -890,8 +921,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setRoomScreenShare((v) => !v)}
-                  className={`px-4 py-2.5 text-xs font-extrabold rounded-md border-2 border-[#111111] inline-flex items-center gap-2 cursor-pointer ${
-                    roomScreenShare ? 'bg-[#A7F3D0] text-[#111111]' : 'bg-white text-[#111111]'
+                  className={`nb-btn px-4 py-2 text-xs font-extrabold rounded-lg inline-flex items-center gap-2 cursor-pointer ${
+                    roomScreenShare ? 'bg-[#A7F3D0] text-[#111111]' : 'bg-[#FAF7F0] text-[#111111]'
                   }`}
                 >
                   <MonitorUp className="w-4 h-4" />
@@ -900,8 +931,8 @@ export default function App() {
 
                 <button
                   type="button"
-                  onClick={() => setActiveRoomSlug(null)}
-                  className="px-4 py-2.5 text-xs font-extrabold rounded-md border-2 border-[#111111] bg-[#EF4444] text-white inline-flex items-center gap-2 cursor-pointer"
+                  onClick={() => setActiveRoom(null)}
+                  className="nb-btn px-4 py-2 text-xs font-extrabold rounded-lg bg-[#EF4444] text-white inline-flex items-center gap-2 cursor-pointer"
                 >
                   <PhoneOff className="w-4 h-4" />
                   <span>خروج از جلسه</span>

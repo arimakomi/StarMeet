@@ -6,7 +6,6 @@ import type { StarMeetConfig } from '../lib/types';
 interface PortalAuthModalProps {
   isOpen: boolean;
   initialMode: 'login' | 'register';
-  needsFirstAdmin: boolean;
   config: StarMeetConfig;
   onClose: () => void;
   onRegister: (input: { fullName: string; email: string; password: string }) => Promise<string | null>;
@@ -16,7 +15,6 @@ interface PortalAuthModalProps {
 export function PortalAuthModal({
   isOpen,
   initialMode,
-  needsFirstAdmin,
   config,
   onClose,
   onRegister,
@@ -31,11 +29,11 @@ export function PortalAuthModal({
 
   useEffect(() => {
     if (isOpen) {
-      setMode(needsFirstAdmin ? 'register' : initialMode);
+      setMode(initialMode);
       setError(null);
       setPassword('');
     }
-  }, [isOpen, initialMode, needsFirstAdmin]);
+  }, [isOpen, initialMode]);
 
   if (!isOpen) return null;
 
@@ -78,12 +76,12 @@ export function PortalAuthModal({
           <div className="flex items-center gap-2 min-w-0">
             <Lock className="w-4 h-4 text-neutral-950 shrink-0" aria-hidden="true" />
             <h2 id="auth-modal-title" className="text-base font-extrabold text-neutral-950 truncate">
-              {mode === 'register' ? `ثبت‌نام در ${displayBrandName}` : `ورود به ${displayBrandName}`}
+              {mode === 'register' ? `ساخت حساب در ${displayBrandName}` : `ورود به ${displayBrandName}`}
             </h2>
           </div>
           <button
             type="button"
-            aria-label="بستن پنجره احراز هویت"
+            aria-label="بستن پنجره ورود و ثبت‌نام"
             onClick={onClose}
             className="w-8 h-8 rounded-lg border-2 border-[#111111] bg-white hover:bg-neutral-100 flex items-center justify-center cursor-pointer"
           >
@@ -120,15 +118,9 @@ export function PortalAuthModal({
               }`}
             >
               <UserPlus className="w-3.5 h-3.5" aria-hidden="true" />
-              ثبت‌نام جدید
+              ثبت‌نام رایگان
             </button>
           </div>
-
-          {needsFirstAdmin && mode === 'register' && (
-            <div className="p-3.5 bg-[#A7F3D0] border-2 border-[#111111] rounded-lg text-xs font-bold text-neutral-950 leading-relaxed">
-              اولین حسابی که ثبت‌نام می‌کنید به صورت خودکار مدیر کل (Admin) دیتابیس محلی می‌شود و دسترسی کامل به پنل دارد.
-            </div>
-          )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === 'register' && (
@@ -137,7 +129,7 @@ export function PortalAuthModal({
                   htmlFor="auth-fullname"
                   className="block text-xs font-extrabold text-neutral-900 mb-1.5"
                 >
-                  نام و نام خانوادگی
+                  نام و نام خانوادگی (نام نمایشی شما در جلسات)
                 </label>
                 <input
                   id="auth-fullname"
@@ -145,7 +137,7 @@ export function PortalAuthModal({
                   required
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  placeholder="مثلاً آرتین رضایی"
+                  placeholder="مثلاً سارا کریمی"
                   className="nb-input w-full px-3.5 py-2.5 rounded-lg text-sm text-neutral-950"
                 />
               </div>
@@ -165,7 +157,7 @@ export function PortalAuthModal({
                 dir="ltr"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@example.com"
+                placeholder="you@example.com"
                 className="nb-input w-full px-3.5 py-2.5 rounded-lg text-sm font-mono text-neutral-950"
               />
             </div>
@@ -209,13 +201,13 @@ export function PortalAuthModal({
               {submitting
                 ? 'در حال بررسی...'
                 : mode === 'register'
-                  ? 'ثبت‌نام و ورود به پنل'
-                  : 'ورود به پنل'}
+                  ? 'ثبت‌نام و ورود به پنل جلسات'
+                  : 'ورود به پنل جلسات'}
             </button>
           </form>
 
           <p className="text-[11px] text-neutral-600 leading-relaxed text-center">
-            اطلاعات کاربری با رمزنگاری امن و به صورت ۱۰۰٪ محلی ذخیره می‌شوند و نشست کاربری در حافظه امن نگهداری می‌شود.
+            نام شما به‌صورت خودکار هنگام ورود به هر جلسه ویدیویی روی تصویرتان نمایش داده می‌شود.
           </p>
         </div>
       </div>

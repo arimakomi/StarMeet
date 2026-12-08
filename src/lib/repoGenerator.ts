@@ -279,18 +279,22 @@ collect_configuration() {
     esac
   done
 
+  DETECTED_IP="$(curl -fsS --max-time 4 https://api.ipify.org 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}' || echo '127.0.0.1')"
+  [[ -z "\${DETECTED_IP}" ]] && DETECTED_IP="127.0.0.1"
+
   prompt_value "5) Theme Mode [dark/light]" "\${DEFAULT_THEME_MODE}" THEME_MODE
   prompt_value "6) Default UI Language [fa/en]" "\${DEFAULT_LANG}" DEFAULT_LANG_VAL
-  prompt_value "7) Server Domain or Public IP (دامنه یا آی‌پی سرور)" "\${DEFAULT_DOMAIN}" PUBLIC_DOMAIN
+  prompt_value "7) Server Public IP (آی‌پی سرور — اجرای مستقیم همه سرویس‌ها روی آی‌پی)" "\${DETECTED_IP}" SERVER_IP
+  prompt_value "8) Optional Domain for Redirect / Proxy (دامنه اختیاری صرفاً برای ریدایرکت — برای فقط آی‌پی Enter بزنید)" "" REDIRECT_DOMAIN
 
   while true; do
-    prompt_value "8) Custom HTTP Port (پورت HTTP)" "\${DEFAULT_HTTP_PORT}" HTTP_PORT
+    prompt_value "9) Custom HTTP Port (پورت HTTP)" "\${DEFAULT_HTTP_PORT}" HTTP_PORT
     validate_port "\${HTTP_PORT}" && break
     warn "Invalid port number (1-65535)."
   done
 
   while true; do
-    prompt_value "9) Custom HTTPS Port (پورت HTTPS)" "\${DEFAULT_HTTPS_PORT}" HTTPS_PORT
+    prompt_value "10) Custom HTTPS Port (پورت HTTPS)" "\${DEFAULT_HTTPS_PORT}" HTTPS_PORT
     if validate_port "\${HTTPS_PORT}" && [[ "\${HTTPS_PORT}" != "\${HTTP_PORT}" ]]; then
       break
     fi
@@ -298,22 +302,26 @@ collect_configuration() {
   done
 
   while true; do
-    prompt_value "10) JVB Media UDP Port (پورت مدیا UDP)" "\${DEFAULT_JVB_PORT}" JVB_PORT
+    prompt_value "11) JVB Media UDP Port (پورت مدیا UDP)" "\${DEFAULT_JVB_PORT}" JVB_PORT
     PORTAL_PORT="\${DEFAULT_PORTAL_PORT}"
     validate_port "\${JVB_PORT}" && break
     warn "Invalid UDP port."
   done
 
-  prompt_value "11) Enable Host Authentication? [y/n]" "\${DEFAULT_AUTH}" ENABLE_AUTH_YN
-  prompt_value "12) Enable Waiting Room Lobby? [y/n]" "\${DEFAULT_LOBBY}" ENABLE_LOBBY_YN
-  prompt_value "13) SSL Mode [self-signed/letsencrypt/reverse-proxy]" "\${DEFAULT_SSL_MODE}" SSL_MODE
-  if [[ "\${SSL_MODE}" == "letsencrypt" ]]; then
-    prompt_value "14) Admin Email for Let's Encrypt" "\${DEFAULT_ADMIN_EMAIL}" ADMIN_EMAIL
+  prompt_value "12) Require separate Prosody host login inside Jitsi? [y/n] (recommended: n when using StarMeet Portal)" "n" ENABLE_AUTH_YN
+  prompt_value "13) Enable Waiting Room Lobby? [y/n]" "\${DEFAULT_LOBBY}" ENABLE_LOBBY_YN
+  if [[ -n "\${REDIRECT_DOMAIN}" ]]; then
+    prompt_value "14) SSL Mode for Domain [self-signed/letsencrypt/reverse-proxy]" "\${DEFAULT_SSL_MODE}" SSL_MODE
+  else
+    SSL_MODE="self-signed"
+  fi
+  if [[ "\${SSL_MODE}" == "letsencrypt" && -n "\${REDIRECT_DOMAIN}" ]]; then
+    prompt_value "15) Admin Email for Let's Encrypt" "\${DEFAULT_ADMIN_EMAIL}" ADMIN_EMAIL
   else
     ADMIN_EMAIL="\${DEFAULT_ADMIN_EMAIL}"
   fi
-  prompt_value "15) Configure UFW Firewall automatically? [y/n]" "\${DEFAULT_UFW}" ENABLE_UFW_YN
-  prompt_value "16) Enable daily scheduled backup? [y/n]" "\${DEFAULT_BACKUP}" ENABLE_BACKUP_YN
+  prompt_value "16) Configure UFW Firewall automatically? [y/n]" "\${DEFAULT_UFW}" ENABLE_UFW_YN
+  prompt_value "17) Enable daily scheduled backup? [y/n]" "\${DEFAULT_BACKUP}" ENABLE_BACKUP_YN
 }
 
 generate_secrets_and_env() {
@@ -325,7 +333,7 @@ generate_secrets_and_env() {
   jibri_pass="$(openssl rand -hex 16)"
 
   local enable_auth="0"
-  local enable_guests="0"
+  local enable_guests="1"
   if [[ "\${ENABLE_AUTH_YN,,}" == "y" ]]; then
     enable_auth="1"
     enable_guests="1"
@@ -335,11 +343,13 @@ generate_secrets_and_env() {
   [[ "\${ENABLE_LOBBY_YN,,}" == "y" ]] && enable_lobby="1"
 
   local enable_le="0"
-  [[ "\${SSL_MODE}" == "letsencrypt" ]] && enable_le="1"
+  [[ "\${SSL_MODE}" == "letsencrypt" && -n "\${REDIRECT_DOMAIN}" ]] && enable_le="1"
 
-  local public_url="https://\${PUBLIC_DOMAIN}:\${HTTPS_PORT}"
-  if [[ "\${HTTPS_PORT}" == "443" || "\${SSL_MODE}" == "reverse-proxy" ]]; then
-    public_url="https://\${PUBLIC_DOMAIN}"
+  # Run everything directly on SERVER_IP; REDIRECT_DOMAIN is optional for Nginx redirect/proxy
+  local primary_host="\${SERVER_IP}"
+  local public_url="https://\${primary_host}:\${HTTPS_PORT}"
+  if [[ "\${HTTPS_PORT}" == "443" ]]; then
+    public_url="https://\${primary_host}"
   fi
 
   mkdir -p "\${INSTALL_DIR}/config"/{web,transcripts,prosody/config,prosody/prosody-plugins-custom,jicofo,jvb,jibri}
@@ -355,7 +365,9 @@ STARMEET_THEME_MODE="\${THEME_MODE}"
 STARMEET_DEFAULT_LANG="\${DEFAULT_LANG_VAL}"
 STARMEET_LOGO_SOURCE="\${LOGO_SOURCE}"
 STARMEET_SSL_MODE="\${SSL_MODE}"
+STARMEET_REDIRECT_DOMAIN="\${REDIRECT_DOMAIN}"
 
+SERVER_IP=\${SERVER_IP}
 HTTP_PORT=\${HTTP_PORT}
 HTTPS_PORT=\${HTTPS_PORT}
 JVB_PORT=\${JVB_PORT}
@@ -363,14 +375,16 @@ PORTAL_PORT=\${PORTAL_PORT:-\${DEFAULT_PORTAL_PORT}}
 STARMEET_DB_PATH=/data/starmeet.db
 TZ=\${DEFAULT_TZ}
 PUBLIC_URL=\${public_url}
-DOCKER_HOST_ADDRESS=\${PUBLIC_DOMAIN}
+DOCKER_HOST_ADDRESS=\${SERVER_IP}
 
 ENABLE_AUTH=\${enable_auth}
 ENABLE_GUESTS=\${enable_guests}
+ENABLE_XMPP_WEBSOCKET=1
+ENABLE_COLIBRI_WEBSOCKET=1
 AUTH_TYPE=internal
 ENABLE_LOBBY=\${enable_lobby}
 ENABLE_LETSENCRYPT=\${enable_le}
-LETSENCRYPT_DOMAIN=\${PUBLIC_DOMAIN}
+LETSENCRYPT_DOMAIN=\${REDIRECT_DOMAIN:-\${SERVER_IP}}
 LETSENCRYPT_EMAIL=\${ADMIN_EMAIL}
 ENABLE_HTTP_REDIRECT=1
 
@@ -432,7 +446,17 @@ EOF
 
   cat > "\${INSTALL_DIR}/branding/custom-config.js" <<EOF
 config.defaultLanguage = '\${DEFAULT_LANG_VAL}';
-config.subject = '\${safe_app_js}';
+if (!config.subject) {
+  config.subject = '\${safe_app_js}';
+}
+// Dynamically bind BOSH & XMPP WebSocket to the active browser origin (works seamlessly on IP or Domain)
+if (typeof window !== 'undefined' && window.location) {
+  var _smOrigin = window.location.origin;
+  var _smWsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  config.bosh = _smOrigin + '/http-bind';
+  config.websocket = _smWsProto + '//' + window.location.host + '/xmpp-websocket';
+}
+config.p2p = { enabled: true };
 config.disableDeepLinking = true;
 config.disableThirdPartyRequests = true;
 config.enableWelcomePage = true;
@@ -443,26 +467,118 @@ config.analytics = { disabled: true };
 EOF
 
   cat > "\${INSTALL_DIR}/branding/custom.css" <<EOF
-@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap');
 :root {
   --starmeet-primary: \${PRIMARY_COLOR};
-  --starmeet-surface: \${bg_color};
-  --starmeet-card: \${card_color};
-  --starmeet-text: \${text_color};
+  --starmeet-yellow: #FFE600;
+  --starmeet-mint: #A7F3D0;
+  --starmeet-lilac: #DDD6FE;
+  --starmeet-ink: #111111;
+  --starmeet-canvas: #FAF7F0;
 }
-html[lang^="fa"], body.welcome-page {
+html, body, button, input, textarea {
   font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif !important;
 }
-.welcome .header {
-  background: linear-gradient(135deg, var(--starmeet-surface) 0%, var(--starmeet-primary) 160%) !important;
-  color: var(--starmeet-text) !important;
+/* Neo-Brutalism Welcome & Prejoin Canvas */
+body.welcome-page,
+.welcome,
+.welcome .header,
+.premeeting-screen {
+  background-color: var(--starmeet-canvas) !important;
+  background-image: radial-gradient(#11111118 1px, transparent 1px) !important;
+  background-size: 20px 20px !important;
+  color: var(--starmeet-ink) !important;
 }
+.welcome .header .header-text-title,
+.welcome .header .header-text-subtitle,
+.premeeting-screen .title {
+  color: var(--starmeet-ink) !important;
+  font-weight: 900 !important;
+}
+.welcome .header #enter_room,
+.premeeting-screen .content {
+  background: #FFFFFF !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 5px 5px 0 0 var(--starmeet-ink) !important;
+  border-radius: 12px !important;
+}
+.welcome .header .enter-room-input-container input,
+.premeeting-screen input[type="text"] {
+  background: #FFFFFF !important;
+  color: var(--starmeet-ink) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 8px !important;
+  font-weight: 700 !important;
+}
+/* Neo-Brutalism Primary CTA Buttons */
 .welcome .welcome-page-button,
 .primary-button,
-[data-testid="prejoin.joinMeeting"] {
-  background-color: var(--starmeet-primary) !important;
-  border-color: var(--starmeet-primary) !important;
-  color: #FFFFFF !important;
+[data-testid="prejoin.joinMeeting"],
+button[class*="primary"] {
+  background-color: var(--starmeet-yellow) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  color: var(--starmeet-ink) !important;
+  font-weight: 900 !important;
+  border-radius: 10px !important;
+  box-shadow: 3px 3px 0 0 var(--starmeet-ink) !important;
+  transition: transform 140ms ease, box-shadow 140ms ease !important;
+}
+.welcome .welcome-page-button:hover,
+.primary-button:hover,
+[data-testid="prejoin.joinMeeting"]:hover {
+  transform: translate(-1px, -1px) !important;
+  box-shadow: 4px 4px 0 0 var(--starmeet-ink) !important;
+}
+/* In-Meeting Neo-Brutalism Toolbox, Subject Badge & Panels */
+.toolbox-content-items {
+  background-color: var(--starmeet-canvas) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 4px 4px 0 0 var(--starmeet-ink) !important;
+  border-radius: 12px !important;
+  padding: 6px 10px !important;
+}
+.toolbox-button .toolbox-icon {
+  background-color: #FFFFFF !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 8px !important;
+  color: var(--starmeet-ink) !important;
+}
+.toolbox-button .toolbox-icon svg {
+  fill: var(--starmeet-ink) !important;
+}
+.toolbox-button[aria-pressed="true"] .toolbox-icon,
+.toolbox-icon.toggled {
+  background-color: var(--starmeet-yellow) !important;
+  color: var(--starmeet-ink) !important;
+}
+.toolbox-button .hangup-button,
+.hangup-button {
+  background-color: #EF4444 !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 2px 2px 0 0 var(--starmeet-ink) !important;
+}
+.subject-info-container,
+.subject {
+  background-color: var(--starmeet-yellow) !important;
+  color: var(--starmeet-ink) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 3px 3px 0 0 var(--starmeet-ink) !important;
+  border-radius: 10px !important;
+  font-weight: 900 !important;
+}
+.videocontainer {
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 10px !important;
+}
+.videocontainer.active-speaker {
+  border: 3px solid var(--starmeet-yellow) !important;
+  box-shadow: 0 0 0 2px var(--starmeet-ink) !important;
+}
+#sideToolbarContainer,
+.participants_pane,
+.atlaskit-portal [role="dialog"] {
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 4px 4px 0 0 var(--starmeet-ink) !important;
 }
 .watermark.leftwatermark {
   background-image: url('../images/watermark.png') !important;
@@ -471,9 +587,6 @@ html[lang^="fa"], body.welcome-page {
   background-position: left center !important;
   width: 140px !important;
   height: 46px !important;
-}
-.toolbox-button[aria-pressed="true"] .toolbox-icon {
-  background-color: var(--starmeet-primary) !important;
 }
 EOF
 
@@ -801,7 +914,16 @@ EOF
 
   cat > "\${INSTALL_DIR}/branding/custom-config.js" <<EOF
 config.defaultLanguage = '\${lang}';
-config.subject = '\${safe_app_js}';
+if (!config.subject) {
+  config.subject = '\${safe_app_js}';
+}
+if (typeof window !== 'undefined' && window.location) {
+  var _smOrigin = window.location.origin;
+  var _smWsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  config.bosh = _smOrigin + '/http-bind';
+  config.websocket = _smWsProto + '//' + window.location.host + '/xmpp-websocket';
+}
+config.p2p = { enabled: true };
 config.disableDeepLinking = true;
 config.disableThirdPartyRequests = true;
 config.enableWelcomePage = true;
@@ -812,26 +934,115 @@ config.analytics = { disabled: true };
 EOF
 
   cat > "\${INSTALL_DIR}/branding/custom.css" <<EOF
-@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap');
 :root {
   --starmeet-primary: \${primary};
-  --starmeet-surface: \${bg_color};
-  --starmeet-card: \${card_color};
-  --starmeet-text: \${text_color};
+  --starmeet-yellow: #FFE600;
+  --starmeet-mint: #A7F3D0;
+  --starmeet-lilac: #DDD6FE;
+  --starmeet-ink: #111111;
+  --starmeet-canvas: #FAF7F0;
 }
-html[lang^="fa"], body.welcome-page {
+html, body, button, input, textarea {
   font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif !important;
 }
-.welcome .header {
-  background: linear-gradient(135deg, var(--starmeet-surface) 0%, var(--starmeet-primary) 160%) !important;
-  color: var(--starmeet-text) !important;
+body.welcome-page,
+.welcome,
+.welcome .header,
+.premeeting-screen {
+  background-color: var(--starmeet-canvas) !important;
+  background-image: radial-gradient(#11111118 1px, transparent 1px) !important;
+  background-size: 20px 20px !important;
+  color: var(--starmeet-ink) !important;
+}
+.welcome .header .header-text-title,
+.welcome .header .header-text-subtitle,
+.premeeting-screen .title {
+  color: var(--starmeet-ink) !important;
+  font-weight: 900 !important;
+}
+.welcome .header #enter_room,
+.premeeting-screen .content {
+  background: #FFFFFF !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 5px 5px 0 0 var(--starmeet-ink) !important;
+  border-radius: 12px !important;
+}
+.welcome .header .enter-room-input-container input,
+.premeeting-screen input[type="text"] {
+  background: #FFFFFF !important;
+  color: var(--starmeet-ink) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 8px !important;
+  font-weight: 700 !important;
 }
 .welcome .welcome-page-button,
 .primary-button,
-[data-testid="prejoin.joinMeeting"] {
-  background-color: var(--starmeet-primary) !important;
-  border-color: var(--starmeet-primary) !important;
-  color: #FFFFFF !important;
+[data-testid="prejoin.joinMeeting"],
+button[class*="primary"] {
+  background-color: var(--starmeet-yellow) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  color: var(--starmeet-ink) !important;
+  font-weight: 900 !important;
+  border-radius: 10px !important;
+  box-shadow: 3px 3px 0 0 var(--starmeet-ink) !important;
+  transition: transform 140ms ease, box-shadow 140ms ease !important;
+}
+.welcome .welcome-page-button:hover,
+.primary-button:hover,
+[data-testid="prejoin.joinMeeting"]:hover {
+  transform: translate(-1px, -1px) !important;
+  box-shadow: 4px 4px 0 0 var(--starmeet-ink) !important;
+}
+.toolbox-content-items {
+  background-color: var(--starmeet-canvas) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 4px 4px 0 0 var(--starmeet-ink) !important;
+  border-radius: 12px !important;
+  padding: 6px 10px !important;
+}
+.toolbox-button .toolbox-icon {
+  background-color: #FFFFFF !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 8px !important;
+  color: var(--starmeet-ink) !important;
+}
+.toolbox-button .toolbox-icon svg {
+  fill: var(--starmeet-ink) !important;
+}
+.toolbox-button[aria-pressed="true"] .toolbox-icon,
+.toolbox-icon.toggled {
+  background-color: var(--starmeet-yellow) !important;
+  color: var(--starmeet-ink) !important;
+}
+.toolbox-button .hangup-button,
+.hangup-button {
+  background-color: #EF4444 !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 2px 2px 0 0 var(--starmeet-ink) !important;
+}
+.subject-info-container,
+.subject {
+  background-color: var(--starmeet-yellow) !important;
+  color: var(--starmeet-ink) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 3px 3px 0 0 var(--starmeet-ink) !important;
+  border-radius: 10px !important;
+  font-weight: 900 !important;
+}
+.videocontainer {
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 10px !important;
+}
+.videocontainer.active-speaker {
+  border: 3px solid var(--starmeet-yellow) !important;
+  box-shadow: 0 0 0 2px var(--starmeet-ink) !important;
+}
+#sideToolbarContainer,
+.participants_pane,
+.atlaskit-portal [role="dialog"] {
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 4px 4px 0 0 var(--starmeet-ink) !important;
 }
 .watermark.leftwatermark {
   background-image: url('../images/watermark.png') !important;
@@ -840,9 +1051,6 @@ html[lang^="fa"], body.welcome-page {
   background-position: left center !important;
   width: 140px !important;
   height: 46px !important;
-}
-.toolbox-button[aria-pressed="true"] .toolbox-icon {
-  background-color: var(--starmeet-primary) !important;
 }
 EOF
 
@@ -1617,10 +1825,14 @@ services:
       - PUBLIC_URL=\${PUBLIC_URL:-${getPublicMeetUrl(config)}}
       - XMPP_DOMAIN=meet.jitsi
       - XMPP_AUTH_DOMAIN=auth.meet.jitsi
+      - XMPP_GUEST_DOMAIN=guest.meet.jitsi
       - XMPP_BOSH_URL_BASE=http://prosody:5280
       - XMPP_MUC_DOMAIN=muc.meet.jitsi
-      - ENABLE_AUTH=\${ENABLE_AUTH:-${config.features.enableAuth ? 1 : 0}}
-      - ENABLE_GUESTS=\${ENABLE_GUESTS:-${config.features.enableAuth ? 1 : 0}}
+      - ENABLE_XMPP_WEBSOCKET=\${ENABLE_XMPP_WEBSOCKET:-1}
+      - ENABLE_COLIBRI_WEBSOCKET=\${ENABLE_COLIBRI_WEBSOCKET:-1}
+      - COLIBRI_WEBSOCKET_JVB_LOOKUP_NAME=jvb
+      - ENABLE_AUTH=\${ENABLE_AUTH:-0}
+      - ENABLE_GUESTS=\${ENABLE_GUESTS:-1}
       - ENABLE_LOBBY=\${ENABLE_LOBBY:-${config.features.enableLobby ? 1 : 0}}
       - DEFAULT_LANGUAGE=\${STARMEET_DEFAULT_LANG:-${config.defaultLanguage}}
       - TZ=\${TZ:-${config.timezone}}
@@ -1644,16 +1856,20 @@ services:
       - \${CONFIG}/prosody/prosody-plugins-custom:/prosody-plugins-custom:Z
     environment:
       - AUTH_TYPE=\${AUTH_TYPE:-internal}
-      - ENABLE_AUTH=\${ENABLE_AUTH:-${config.features.enableAuth ? 1 : 0}}
-      - ENABLE_GUESTS=\${ENABLE_GUESTS:-${config.features.enableAuth ? 1 : 0}}
+      - ENABLE_AUTH=\${ENABLE_AUTH:-0}
+      - ENABLE_GUESTS=\${ENABLE_GUESTS:-1}
       - ENABLE_LOBBY=\${ENABLE_LOBBY:-${config.features.enableLobby ? 1 : 0}}
+      - ENABLE_XMPP_WEBSOCKET=\${ENABLE_XMPP_WEBSOCKET:-1}
       - XMPP_DOMAIN=meet.jitsi
       - XMPP_AUTH_DOMAIN=auth.meet.jitsi
       - XMPP_GUEST_DOMAIN=guest.meet.jitsi
       - XMPP_MUC_DOMAIN=muc.meet.jitsi
       - XMPP_INTERNAL_MUC_DOMAIN=internal-muc.meet.jitsi
+      - JICOFO_AUTH_USER=focus
       - JICOFO_AUTH_PASSWORD=\${JICOFO_AUTH_PASSWORD}
+      - JVB_AUTH_USER=jvb
       - JVB_AUTH_PASSWORD=\${JVB_AUTH_PASSWORD}
+      - JVB_BREWERY_MUC=jvbbrewery
       - PUBLIC_URL=\${PUBLIC_URL:-${getPublicMeetUrl(config)}}
       - TZ=\${TZ:-${config.timezone}}
     networks:
@@ -1668,13 +1884,16 @@ services:
       - \${CONFIG}/jicofo:/config:Z
     environment:
       - AUTH_TYPE=\${AUTH_TYPE:-internal}
-      - ENABLE_AUTH=\${ENABLE_AUTH:-${config.features.enableAuth ? 1 : 0}}
+      - ENABLE_AUTH=\${ENABLE_AUTH:-0}
       - XMPP_DOMAIN=meet.jitsi
       - XMPP_AUTH_DOMAIN=auth.meet.jitsi
+      - XMPP_GUEST_DOMAIN=guest.meet.jitsi
       - XMPP_INTERNAL_MUC_DOMAIN=internal-muc.meet.jitsi
       - XMPP_MUC_DOMAIN=muc.meet.jitsi
       - XMPP_SERVER=prosody
+      - JICOFO_AUTH_USER=focus
       - JICOFO_AUTH_PASSWORD=\${JICOFO_AUTH_PASSWORD}
+      - JVB_BREWERY_MUC=jvbbrewery
       - TZ=\${TZ:-${config.timezone}}
     depends_on:
       - prosody
@@ -1689,13 +1908,18 @@ services:
     volumes:
       - \${CONFIG}/jvb:/config:Z
     environment:
-      - DOCKER_HOST_ADDRESS=\${DOCKER_HOST_ADDRESS:-${config.domain}}
-      - JVB_ADVERTISE_IPS=\${DOCKER_HOST_ADDRESS:-${config.domain}}
+      - DOCKER_HOST_ADDRESS=\${SERVER_IP:-\${DOCKER_HOST_ADDRESS:-${config.domain}}}
+      - JVB_ADVERTISE_IPS=\${SERVER_IP:-\${DOCKER_HOST_ADDRESS:-${config.domain}}}
       - XMPP_AUTH_DOMAIN=auth.meet.jitsi
       - XMPP_INTERNAL_MUC_DOMAIN=internal-muc.meet.jitsi
       - XMPP_SERVER=prosody
+      - JVB_AUTH_USER=jvb
       - JVB_AUTH_PASSWORD=\${JVB_AUTH_PASSWORD}
+      - JVB_MUC_NICKNAME=jvb1
+      - JVB_BREWERY_MUC=jvbbrewery
       - JVB_PORT=\${JVB_PORT:-${config.jvbPort}}
+      - ENABLE_COLIBRI_WEBSOCKET=\${ENABLE_COLIBRI_WEBSOCKET:-1}
+      - PUBLIC_URL=\${PUBLIC_URL:-${getPublicMeetUrl(config)}}
       - TZ=\${TZ:-${config.timezone}}
     depends_on:
       - prosody
@@ -1713,6 +1937,10 @@ services:
       - ./data:/data
     environment:
       - PORTAL_PORT=3080
+      - HTTP_PORT=\${HTTP_PORT:-${config.httpPort}}
+      - HTTPS_PORT=\${HTTPS_PORT:-${config.httpsPort}}
+      - SERVER_IP=\${SERVER_IP:-\${DOCKER_HOST_ADDRESS:-}}
+      - STARMEET_REDIRECT_DOMAIN=\${STARMEET_REDIRECT_DOMAIN:-}
       - STARMEET_DB_PATH=/data/starmeet.db
       - STARMEET_APP_NAME=\${STARMEET_APP_NAME:-${sanitizeEnvValue(config.appName)}}
       - STARMEET_SUBTITLE=\${STARMEET_SUBTITLE:-${sanitizeEnvValue(config.welcomeSubtitle)}}
@@ -1747,19 +1975,23 @@ STARMEET_DEFAULT_LANG="${config.defaultLanguage}"
 STARMEET_LOGO_SOURCE="${sanitizeEnvValue(config.logoUrl)}"
 STARMEET_SSL_MODE="${config.sslMode}"
 
-# --- Network & Custom Ports ---
+# --- Network, Server IP & Optional Redirect Domain ---
+SERVER_IP=127.0.0.1
+STARMEET_REDIRECT_DOMAIN=
 HTTP_PORT=${config.httpPort}
 HTTPS_PORT=${config.httpsPort}
 JVB_PORT=${config.jvbPort}
 PORTAL_PORT=${config.portalPort || 3080}
 STARMEET_DB_PATH=/data/starmeet.db
 PUBLIC_URL=${getPublicMeetUrl(config)}
-DOCKER_HOST_ADDRESS=${sanitizeEnvValue(config.domain)}
+DOCKER_HOST_ADDRESS=127.0.0.1
 TZ=${sanitizeEnvValue(config.timezone)}
 
 # --- Complementary Features ---
-ENABLE_AUTH=${config.features.enableAuth ? 1 : 0}
-ENABLE_GUESTS=${config.features.enableAuth ? 1 : 0}
+ENABLE_AUTH=0
+ENABLE_GUESTS=1
+ENABLE_XMPP_WEBSOCKET=1
+ENABLE_COLIBRI_WEBSOCKET=1
 AUTH_TYPE=internal
 ENABLE_LOBBY=${config.features.enableLobby ? 1 : 0}
 ENABLE_LETSENCRYPT=${config.sslMode === 'letsencrypt' ? 1 : 0}
@@ -1812,12 +2044,25 @@ function generateCustomConfigJs(config: StarMeetConfig): string {
   const safeName = sanitizeJsString(config.appName || 'StarMeet');
   return `// ==============================================================================
 // StarMeet Runtime Config Overrides (Jitsi Meet)
-// Repository: https://github.com/${config.repoOwner}/${config.repoName}
+// Dynamically binds BOSH & WebSocket to active browser origin (IP or Domain)
+// Preserves userInfo.displayName & config.subject synced from StarMeet Panel
 // ==============================================================================
 config.defaultLanguage = '${config.defaultLanguage}';
 config.prejoinConfig = {
   enabled: ${config.features.enablePrejoinPage ? 'true' : 'false'},
   hideDisplayName: false,
+};
+if (!config.subject) {
+  config.subject = '${safeName}';
+}
+if (typeof window !== 'undefined' && window.location) {
+  var _smOrigin = window.location.origin;
+  var _smWsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  config.bosh = _smOrigin + '/http-bind';
+  config.websocket = _smWsProto + '//' + window.location.host + '/xmpp-websocket';
+}
+config.p2p = {
+  enabled: true,
 };
 config.disableDeepLinking = true;
 config.disableThirdPartyRequests = true;
@@ -1833,7 +2078,6 @@ config.lobby = {
   autoKnock: ${config.features.enableLobby ? 'true' : 'false'},
   enableChat: ${config.features.enableLobby ? 'true' : 'false'},
 };
-config.subject = '${safeName}';
 config.analytics = {
   disabled: true,
 };
@@ -1842,43 +2086,66 @@ config.analytics = {
 
 function generateCustomCss(config: StarMeetConfig): string {
   const palette = deriveBrandPalette(config.primaryColor);
-  const isDark = config.themeMode === 'dark';
   const rtlRules = config.features.enablePersianRtl
     ? `
-/* Persian / RTL Typography & Layout Support */
-@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700&display=swap');
+/* Persian / RTL Typography */
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap');
 
-html[lang^="fa"],
-body.welcome-page {
+html, body, button, input, textarea {
   font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif !important;
 }
 `
     : '';
 
   return `/* ==============================================================================
- * StarMeet Custom Branding Stylesheet
- * Primary Color: ${palette.base} | Theme: ${config.themeMode}
- * Repository: https://github.com/${config.repoOwner}/${config.repoName}
+ * StarMeet Neo-Brutalism Theme for Jitsi Meet
+ * Primary Color: ${palette.base} | Accent: #FFE600 | Ink: #111111
  * ============================================================================== */
 ${rtlRules}
 :root {
   --starmeet-primary: ${palette.base};
   --starmeet-primary-hover: ${palette.hover};
-  --starmeet-primary-active: ${palette.active};
   --starmeet-on-primary: ${palette.textOnPrimary};
-  --starmeet-surface: ${isDark ? palette.darkSurface : '#F8FAFC'};
-  --starmeet-card: ${isDark ? '#111827' : '#FFFFFF'};
-  --starmeet-text: ${isDark ? '#F8FAFC' : '#0F172A'};
+  --starmeet-yellow: #FFE600;
+  --starmeet-mint: #A7F3D0;
+  --starmeet-lilac: #DDD6FE;
+  --starmeet-ink: #111111;
+  --starmeet-canvas: #FAF7F0;
 }
 
-/* Welcome Page Hero Backdrop */
-.welcome .header {
-  background: ${
-    isDark
-      ? `linear-gradient(135deg, ${palette.darkSurface} 0%, ${palette.active} 100%)`
-      : `linear-gradient(135deg, ${palette.softTint} 0%, #FFFFFF 100%)`
-  } !important;
-  color: ${isDark ? '#F8FAFC' : '#0F172A'} !important;
+/* Neo-Brutalism Dotted Warm Off-White Welcome & Pre-Join Canvas */
+body.welcome-page,
+.welcome,
+.welcome .header,
+.premeeting-screen {
+  background-color: var(--starmeet-canvas) !important;
+  background-image: radial-gradient(#11111118 1px, transparent 1px) !important;
+  background-size: 20px 20px !important;
+  color: var(--starmeet-ink) !important;
+}
+
+.welcome .header .header-text-title,
+.welcome .header .header-text-subtitle,
+.premeeting-screen .title {
+  color: var(--starmeet-ink) !important;
+  font-weight: 900 !important;
+}
+
+.welcome .header #enter_room,
+.premeeting-screen .content {
+  background: #FFFFFF !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 5px 5px 0 0 var(--starmeet-ink) !important;
+  border-radius: 12px !important;
+}
+
+.welcome .header .enter-room-input-container input,
+.premeeting-screen input[type="text"] {
+  background: #FFFFFF !important;
+  color: var(--starmeet-ink) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 8px !important;
+  font-weight: 700 !important;
 }
 
 /* Primary Buttons & Call-to-Actions */
@@ -1886,16 +2153,83 @@ ${rtlRules}
 .primary-button,
 [data-testid="prejoin.joinMeeting"],
 button[class*="primary"] {
-  background-color: var(--starmeet-primary) !important;
-  border-color: var(--starmeet-primary) !important;
-  color: var(--starmeet-on-primary) !important;
-  transition: background-color 150ms ease, transform 150ms ease !important;
+  background-color: var(--starmeet-yellow) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  color: var(--starmeet-ink) !important;
+  font-weight: 900 !important;
+  border-radius: 10px !important;
+  box-shadow: 3px 3px 0 0 var(--starmeet-ink) !important;
+  transition: transform 140ms ease, box-shadow 140ms ease !important;
 }
 
 .welcome .welcome-page-button:hover,
 .primary-button:hover,
 [data-testid="prejoin.joinMeeting"]:hover {
-  background-color: var(--starmeet-primary-hover) !important;
+  transform: translate(-1px, -1px) !important;
+  box-shadow: 4px 4px 0 0 var(--starmeet-ink) !important;
+}
+
+/* In-Meeting Floating Neo-Brutalism Toolbar */
+.toolbox-content-items {
+  background-color: var(--starmeet-canvas) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 4px 4px 0 0 var(--starmeet-ink) !important;
+  border-radius: 12px !important;
+  padding: 6px 10px !important;
+}
+
+.toolbox-button .toolbox-icon {
+  background-color: #FFFFFF !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 8px !important;
+  color: var(--starmeet-ink) !important;
+}
+
+.toolbox-button .toolbox-icon svg {
+  fill: var(--starmeet-ink) !important;
+}
+
+.toolbox-button[aria-pressed="true"] .toolbox-icon,
+.toolbox-icon.toggled {
+  background-color: var(--starmeet-yellow) !important;
+  color: var(--starmeet-ink) !important;
+}
+
+.toolbox-button .hangup-button,
+.hangup-button {
+  background-color: #EF4444 !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 2px 2px 0 0 var(--starmeet-ink) !important;
+}
+
+/* Meeting Subject Header Badge */
+.subject-info-container,
+.subject {
+  background-color: var(--starmeet-yellow) !important;
+  color: var(--starmeet-ink) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 3px 3px 0 0 var(--starmeet-ink) !important;
+  border-radius: 10px !important;
+  font-weight: 900 !important;
+}
+
+/* Video Tiles & Active Speaker Highlight */
+.videocontainer {
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 10px !important;
+}
+
+.videocontainer.active-speaker {
+  border: 3px solid var(--starmeet-yellow) !important;
+  box-shadow: 0 0 0 2px var(--starmeet-ink) !important;
+}
+
+/* Chat, Participants Pane & Dialogs */
+#sideToolbarContainer,
+.participants_pane,
+.atlaskit-portal [role="dialog"] {
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 4px 4px 0 0 var(--starmeet-ink) !important;
 }
 
 /* Normalized Watermark Placement */
@@ -1908,12 +2242,6 @@ button[class*="primary"] {
   height: 46px !important;
   top: 20px !important;
   left: 24px !important;
-}
-
-/* Focus Rings & Active Toolbar Highlights */
-.toolbox-button[aria-pressed="true"] .toolbox-icon {
-  background-color: var(--starmeet-primary) !important;
-  color: var(--starmeet-on-primary) !important;
 }
 
 input:focus-visible,
@@ -2279,6 +2607,10 @@ if [[ -f "\${ENV_FILE}" ]]; then
     fi
   }
 
+  # Detect real server IPv4 so JVB media & IP-first Portal never disconnect due to a hostname mismatch
+  DETECTED_SERVER_IP="$(curl -fsS --max-time 4 https://api.ipify.org 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}' || echo '127.0.0.1')"
+  [[ -z "\${DETECTED_SERVER_IP}" ]] && DETECTED_SERVER_IP="127.0.0.1"
+
   ensure_env_key "STARMEET_APP_NAME" "\\"${sanitizeEnvValue(config.appName)}\\""
   ensure_env_key "STARMEET_SUBTITLE" "\\"${sanitizeEnvValue(config.welcomeSubtitle)}\\""
   ensure_env_key "STARMEET_PRIMARY_COLOR" "\\"${palette.base}\\""
@@ -2286,9 +2618,20 @@ if [[ -f "\${ENV_FILE}" ]]; then
   ensure_env_key "STARMEET_DEFAULT_LANG" "\\"${config.defaultLanguage}\\""
   ensure_env_key "STARMEET_LOGO_SOURCE" "\\"${sanitizeEnvValue(config.logoUrl)}\\""
   ensure_env_key "STARMEET_SSL_MODE" "\\"${config.sslMode}\\""
+  ensure_env_key "STARMEET_REDIRECT_DOMAIN" ""
+  ensure_env_key "SERVER_IP" "\${DETECTED_SERVER_IP}"
   ensure_env_key "ENABLE_LOBBY" "${config.features.enableLobby ? 1 : 0}"
+  ensure_env_key "ENABLE_GUESTS" "1"
+  ensure_env_key "ENABLE_XMPP_WEBSOCKET" "1"
+  ensure_env_key "ENABLE_COLIBRI_WEBSOCKET" "1"
   ensure_env_key "PORTAL_PORT" "${config.portalPort || 3080}"
   ensure_env_key "STARMEET_DB_PATH" "/data/starmeet.db"
+
+  # Auto-fix legacy broken Jitsi guest/websocket flags if ENABLE_GUESTS=0 caused room disconnects
+  if grep -q '^ENABLE_GUESTS=0' "\${ENV_FILE}"; then
+    sed -i 's/^ENABLE_GUESTS=0/ENABLE_GUESTS=1/' "\${ENV_FILE}"
+    info "Fixed ENABLE_GUESTS=1 to prevent guest room disconnections."
+  fi
 
   # Auto-import any future non-secret keys added to starmeet.env.example / .env.example
   ENV_TEMPLATE=""
@@ -2310,6 +2653,13 @@ if [[ -f "\${ENV_FILE}" ]]; then
 
   # shellcheck disable=SC1090
   source "\${ENV_FILE}"
+
+  # Ensure SERVER_IP is a valid IPv4 for JVB ICE advertisement
+  if [[ ! "\${SERVER_IP:-}" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then
+    sed -i "s/^SERVER_IP=.*/SERVER_IP=\${DETECTED_SERVER_IP}/" "\${ENV_FILE}"
+    SERVER_IP="\${DETECTED_SERVER_IP}"
+    info "Set SERVER_IP=\${SERVER_IP} for reliable JVB WebRTC connections."
+  fi
 
   # 4b. Open Portal Port in UFW if firewall is active (for upgrades from older versions)
   if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then

@@ -380,4 +380,45 @@ test('portalGenerator and repoGenerator bundle self-hosted SQLite portal into in
   assert.ok(dbStatus.history.some((l) => l.text.includes('SQLite')));
 });
 
+test('IP-first Jitsi connection fixes, Neo-Brutalism Jitsi theme, HttpOnly cookie auth, and synced displayName/subject are bundled', () => {
+  const files = generateRepositoryFiles(DEFAULT_CONFIG);
+  const byPath = new Map(files.map((f) => [f.path, f]));
+
+  const compose = byPath.get('docker-compose.yml')!.content;
+  assert.ok(compose.includes('XMPP_GUEST_DOMAIN=guest.meet.jitsi'));
+  assert.ok(compose.includes('ENABLE_XMPP_WEBSOCKET='));
+  assert.ok(compose.includes('ENABLE_COLIBRI_WEBSOCKET='));
+  assert.ok(compose.includes('DOCKER_HOST_ADDRESS=${SERVER_IP:-'));
+  assert.ok(compose.includes('HTTPS_PORT=${HTTPS_PORT:-'));
+
+  const customConfig = byPath.get('branding/custom-config.js')!.content;
+  assert.ok(customConfig.includes("config.bosh = _smOrigin + '/http-bind'"));
+  assert.ok(customConfig.includes('/xmpp-websocket'));
+  assert.ok(customConfig.includes('if (!config.subject)'));
+
+  const customCss = byPath.get('branding/custom.css')!.content;
+  assert.ok(customCss.includes('--starmeet-yellow: #FFE600;'));
+  assert.ok(customCss.includes('.toolbox-content-items'));
+  assert.ok(customCss.includes('.subject-info-container'));
+
+  const installSh = byPath.get('install.sh')!.content;
+  assert.ok(installSh.includes('SERVER_IP'));
+  assert.ok(installSh.includes('REDIRECT_DOMAIN'));
+  assert.ok(installSh.includes('STARMEET_REDIRECT_DOMAIN'));
+
+  const serverJs = byPath.get('portal/server.js')!.content;
+  assert.ok(serverJs.includes("SESSION_COOKIE_NAME = 'starmeet_sid'"));
+  assert.ok(serverJs.includes('HttpOnly'));
+  assert.ok(serverJs.includes('SameSite=Lax'));
+  assert.ok(serverJs.includes('httpsPort: HTTPS_PORT'));
+
+  const portalHtml = byPath.get('portal/public/index.html')!.content;
+  assert.ok(portalHtml.includes('userInfo.displayName='));
+  assert.ok(portalHtml.includes('config.subject='));
+  assert.ok(portalHtml.includes('window.location.hostname'));
+  assert.equal(portalHtml.includes('firstAdminNotice'), false);
+  assert.equal(portalHtml.includes('اولین حساب ثبت‌نام‌شده'), false);
+});
+
+
 

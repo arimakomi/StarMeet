@@ -193,6 +193,10 @@ if [[ -f "${ENV_FILE}" ]]; then
     fi
   }
 
+  # Detect real server IPv4 so JVB media & IP-first Portal never disconnect due to a hostname mismatch
+  DETECTED_SERVER_IP="$(curl -fsS --max-time 4 https://api.ipify.org 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}' || echo '127.0.0.1')"
+  [[ -z "${DETECTED_SERVER_IP}" ]] && DETECTED_SERVER_IP="127.0.0.1"
+
   ensure_env_key "STARMEET_APP_NAME" "\"StarMeet\""
   ensure_env_key "STARMEET_SUBTITLE" "\"پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا\""
   ensure_env_key "STARMEET_PRIMARY_COLOR" "\"#2563EB\""
@@ -200,9 +204,20 @@ if [[ -f "${ENV_FILE}" ]]; then
   ensure_env_key "STARMEET_DEFAULT_LANG" "\"fa\""
   ensure_env_key "STARMEET_LOGO_SOURCE" "\"https://raw.githubusercontent.com/arimakomi/starmeet/main/assets/default-logo.svg\""
   ensure_env_key "STARMEET_SSL_MODE" "\"self-signed\""
+  ensure_env_key "STARMEET_REDIRECT_DOMAIN" ""
+  ensure_env_key "SERVER_IP" "${DETECTED_SERVER_IP}"
   ensure_env_key "ENABLE_LOBBY" "1"
+  ensure_env_key "ENABLE_GUESTS" "1"
+  ensure_env_key "ENABLE_XMPP_WEBSOCKET" "1"
+  ensure_env_key "ENABLE_COLIBRI_WEBSOCKET" "1"
   ensure_env_key "PORTAL_PORT" "3080"
   ensure_env_key "STARMEET_DB_PATH" "/data/starmeet.db"
+
+  # Auto-fix legacy broken Jitsi guest/websocket flags if ENABLE_GUESTS=0 caused room disconnects
+  if grep -q '^ENABLE_GUESTS=0' "${ENV_FILE}"; then
+    sed -i 's/^ENABLE_GUESTS=0/ENABLE_GUESTS=1/' "${ENV_FILE}"
+    info "Fixed ENABLE_GUESTS=1 to prevent guest room disconnections."
+  fi
 
   # Auto-import any future non-secret keys added to starmeet.env.example / .env.example
   ENV_TEMPLATE=""
@@ -224,6 +239,13 @@ if [[ -f "${ENV_FILE}" ]]; then
 
   # shellcheck disable=SC1090
   source "${ENV_FILE}"
+
+  # Ensure SERVER_IP is a valid IPv4 for JVB ICE advertisement
+  if [[ ! "${SERVER_IP:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    sed -i "s/^SERVER_IP=.*/SERVER_IP=${DETECTED_SERVER_IP}/" "${ENV_FILE}"
+    SERVER_IP="${DETECTED_SERVER_IP}"
+    info "Set SERVER_IP=${SERVER_IP} for reliable JVB WebRTC connections."
+  fi
 
   # 4b. Open Portal Port in UFW if firewall is active (for upgrades from older versions)
   if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then

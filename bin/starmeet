@@ -139,7 +139,16 @@ EOF
 
   cat > "${INSTALL_DIR}/branding/custom-config.js" <<EOF
 config.defaultLanguage = '${lang}';
-config.subject = '${safe_app_js}';
+if (!config.subject) {
+  config.subject = '${safe_app_js}';
+}
+if (typeof window !== 'undefined' && window.location) {
+  var _smOrigin = window.location.origin;
+  var _smWsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  config.bosh = _smOrigin + '/http-bind';
+  config.websocket = _smWsProto + '//' + window.location.host + '/xmpp-websocket';
+}
+config.p2p = { enabled: true };
 config.disableDeepLinking = true;
 config.disableThirdPartyRequests = true;
 config.enableWelcomePage = true;
@@ -150,26 +159,115 @@ config.analytics = { disabled: true };
 EOF
 
   cat > "${INSTALL_DIR}/branding/custom.css" <<EOF
-@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap');
 :root {
   --starmeet-primary: ${primary};
-  --starmeet-surface: ${bg_color};
-  --starmeet-card: ${card_color};
-  --starmeet-text: ${text_color};
+  --starmeet-yellow: #FFE600;
+  --starmeet-mint: #A7F3D0;
+  --starmeet-lilac: #DDD6FE;
+  --starmeet-ink: #111111;
+  --starmeet-canvas: #FAF7F0;
 }
-html[lang^="fa"], body.welcome-page {
+html, body, button, input, textarea {
   font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif !important;
 }
-.welcome .header {
-  background: linear-gradient(135deg, var(--starmeet-surface) 0%, var(--starmeet-primary) 160%) !important;
-  color: var(--starmeet-text) !important;
+body.welcome-page,
+.welcome,
+.welcome .header,
+.premeeting-screen {
+  background-color: var(--starmeet-canvas) !important;
+  background-image: radial-gradient(#11111118 1px, transparent 1px) !important;
+  background-size: 20px 20px !important;
+  color: var(--starmeet-ink) !important;
+}
+.welcome .header .header-text-title,
+.welcome .header .header-text-subtitle,
+.premeeting-screen .title {
+  color: var(--starmeet-ink) !important;
+  font-weight: 900 !important;
+}
+.welcome .header #enter_room,
+.premeeting-screen .content {
+  background: #FFFFFF !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 5px 5px 0 0 var(--starmeet-ink) !important;
+  border-radius: 12px !important;
+}
+.welcome .header .enter-room-input-container input,
+.premeeting-screen input[type="text"] {
+  background: #FFFFFF !important;
+  color: var(--starmeet-ink) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 8px !important;
+  font-weight: 700 !important;
 }
 .welcome .welcome-page-button,
 .primary-button,
-[data-testid="prejoin.joinMeeting"] {
-  background-color: var(--starmeet-primary) !important;
-  border-color: var(--starmeet-primary) !important;
-  color: #FFFFFF !important;
+[data-testid="prejoin.joinMeeting"],
+button[class*="primary"] {
+  background-color: var(--starmeet-yellow) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  color: var(--starmeet-ink) !important;
+  font-weight: 900 !important;
+  border-radius: 10px !important;
+  box-shadow: 3px 3px 0 0 var(--starmeet-ink) !important;
+  transition: transform 140ms ease, box-shadow 140ms ease !important;
+}
+.welcome .welcome-page-button:hover,
+.primary-button:hover,
+[data-testid="prejoin.joinMeeting"]:hover {
+  transform: translate(-1px, -1px) !important;
+  box-shadow: 4px 4px 0 0 var(--starmeet-ink) !important;
+}
+.toolbox-content-items {
+  background-color: var(--starmeet-canvas) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 4px 4px 0 0 var(--starmeet-ink) !important;
+  border-radius: 12px !important;
+  padding: 6px 10px !important;
+}
+.toolbox-button .toolbox-icon {
+  background-color: #FFFFFF !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 8px !important;
+  color: var(--starmeet-ink) !important;
+}
+.toolbox-button .toolbox-icon svg {
+  fill: var(--starmeet-ink) !important;
+}
+.toolbox-button[aria-pressed="true"] .toolbox-icon,
+.toolbox-icon.toggled {
+  background-color: var(--starmeet-yellow) !important;
+  color: var(--starmeet-ink) !important;
+}
+.toolbox-button .hangup-button,
+.hangup-button {
+  background-color: #EF4444 !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 2px 2px 0 0 var(--starmeet-ink) !important;
+}
+.subject-info-container,
+.subject {
+  background-color: var(--starmeet-yellow) !important;
+  color: var(--starmeet-ink) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 3px 3px 0 0 var(--starmeet-ink) !important;
+  border-radius: 10px !important;
+  font-weight: 900 !important;
+}
+.videocontainer {
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 10px !important;
+}
+.videocontainer.active-speaker {
+  border: 3px solid var(--starmeet-yellow) !important;
+  box-shadow: 0 0 0 2px var(--starmeet-ink) !important;
+}
+#sideToolbarContainer,
+.participants_pane,
+.atlaskit-portal [role="dialog"] {
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 4px 4px 0 0 var(--starmeet-ink) !important;
 }
 .watermark.leftwatermark {
   background-image: url('../images/watermark.png') !important;
@@ -178,9 +276,6 @@ html[lang^="fa"], body.welcome-page {
   background-position: left center !important;
   width: 140px !important;
   height: 46px !important;
-}
-.toolbox-button[aria-pressed="true"] .toolbox-icon {
-  background-color: var(--starmeet-primary) !important;
 }
 EOF
 

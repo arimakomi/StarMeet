@@ -37,9 +37,13 @@ services:
       - PUBLIC_URL=${PUBLIC_URL:-https://meet.example.com:8443}
       - XMPP_DOMAIN=meet.jitsi
       - XMPP_AUTH_DOMAIN=auth.meet.jitsi
+      - XMPP_GUEST_DOMAIN=guest.meet.jitsi
       - XMPP_BOSH_URL_BASE=http://prosody:5280
       - XMPP_MUC_DOMAIN=muc.meet.jitsi
-      - ENABLE_AUTH=${ENABLE_AUTH:-1}
+      - ENABLE_XMPP_WEBSOCKET=${ENABLE_XMPP_WEBSOCKET:-1}
+      - ENABLE_COLIBRI_WEBSOCKET=${ENABLE_COLIBRI_WEBSOCKET:-1}
+      - COLIBRI_WEBSOCKET_JVB_LOOKUP_NAME=jvb
+      - ENABLE_AUTH=${ENABLE_AUTH:-0}
       - ENABLE_GUESTS=${ENABLE_GUESTS:-1}
       - ENABLE_LOBBY=${ENABLE_LOBBY:-1}
       - DEFAULT_LANGUAGE=${STARMEET_DEFAULT_LANG:-fa}
@@ -64,16 +68,20 @@ services:
       - ${CONFIG}/prosody/prosody-plugins-custom:/prosody-plugins-custom:Z
     environment:
       - AUTH_TYPE=${AUTH_TYPE:-internal}
-      - ENABLE_AUTH=${ENABLE_AUTH:-1}
+      - ENABLE_AUTH=${ENABLE_AUTH:-0}
       - ENABLE_GUESTS=${ENABLE_GUESTS:-1}
       - ENABLE_LOBBY=${ENABLE_LOBBY:-1}
+      - ENABLE_XMPP_WEBSOCKET=${ENABLE_XMPP_WEBSOCKET:-1}
       - XMPP_DOMAIN=meet.jitsi
       - XMPP_AUTH_DOMAIN=auth.meet.jitsi
       - XMPP_GUEST_DOMAIN=guest.meet.jitsi
       - XMPP_MUC_DOMAIN=muc.meet.jitsi
       - XMPP_INTERNAL_MUC_DOMAIN=internal-muc.meet.jitsi
+      - JICOFO_AUTH_USER=focus
       - JICOFO_AUTH_PASSWORD=${JICOFO_AUTH_PASSWORD}
+      - JVB_AUTH_USER=jvb
       - JVB_AUTH_PASSWORD=${JVB_AUTH_PASSWORD}
+      - JVB_BREWERY_MUC=jvbbrewery
       - PUBLIC_URL=${PUBLIC_URL:-https://meet.example.com:8443}
       - TZ=${TZ:-Asia/Tehran}
     networks:
@@ -88,13 +96,16 @@ services:
       - ${CONFIG}/jicofo:/config:Z
     environment:
       - AUTH_TYPE=${AUTH_TYPE:-internal}
-      - ENABLE_AUTH=${ENABLE_AUTH:-1}
+      - ENABLE_AUTH=${ENABLE_AUTH:-0}
       - XMPP_DOMAIN=meet.jitsi
       - XMPP_AUTH_DOMAIN=auth.meet.jitsi
+      - XMPP_GUEST_DOMAIN=guest.meet.jitsi
       - XMPP_INTERNAL_MUC_DOMAIN=internal-muc.meet.jitsi
       - XMPP_MUC_DOMAIN=muc.meet.jitsi
       - XMPP_SERVER=prosody
+      - JICOFO_AUTH_USER=focus
       - JICOFO_AUTH_PASSWORD=${JICOFO_AUTH_PASSWORD}
+      - JVB_BREWERY_MUC=jvbbrewery
       - TZ=${TZ:-Asia/Tehran}
     depends_on:
       - prosody
@@ -109,13 +120,18 @@ services:
     volumes:
       - ${CONFIG}/jvb:/config:Z
     environment:
-      - DOCKER_HOST_ADDRESS=${DOCKER_HOST_ADDRESS:-meet.example.com}
-      - JVB_ADVERTISE_IPS=${DOCKER_HOST_ADDRESS:-meet.example.com}
+      - DOCKER_HOST_ADDRESS=${SERVER_IP:-${DOCKER_HOST_ADDRESS:-meet.example.com}}
+      - JVB_ADVERTISE_IPS=${SERVER_IP:-${DOCKER_HOST_ADDRESS:-meet.example.com}}
       - XMPP_AUTH_DOMAIN=auth.meet.jitsi
       - XMPP_INTERNAL_MUC_DOMAIN=internal-muc.meet.jitsi
       - XMPP_SERVER=prosody
+      - JVB_AUTH_USER=jvb
       - JVB_AUTH_PASSWORD=${JVB_AUTH_PASSWORD}
+      - JVB_MUC_NICKNAME=jvb1
+      - JVB_BREWERY_MUC=jvbbrewery
       - JVB_PORT=${JVB_PORT:-10000}
+      - ENABLE_COLIBRI_WEBSOCKET=${ENABLE_COLIBRI_WEBSOCKET:-1}
+      - PUBLIC_URL=${PUBLIC_URL:-https://meet.example.com:8443}
       - TZ=${TZ:-Asia/Tehran}
     depends_on:
       - prosody
@@ -133,6 +149,10 @@ services:
       - ./data:/data
     environment:
       - PORTAL_PORT=3080
+      - HTTP_PORT=${HTTP_PORT:-8080}
+      - HTTPS_PORT=${HTTPS_PORT:-8443}
+      - SERVER_IP=${SERVER_IP:-${DOCKER_HOST_ADDRESS:-}}
+      - STARMEET_REDIRECT_DOMAIN=${STARMEET_REDIRECT_DOMAIN:-}
       - STARMEET_DB_PATH=/data/starmeet.db
       - STARMEET_APP_NAME=${STARMEET_APP_NAME:-StarMeet}
       - STARMEET_SUBTITLE=${STARMEET_SUBTITLE:-پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا}

@@ -1,11 +1,24 @@
 // ==============================================================================
 // StarMeet Runtime Config Overrides (Jitsi Meet)
-// Repository: https://github.com/arimakomi/starmeet
+// Dynamically binds BOSH & WebSocket to active browser origin (IP or Domain)
+// Preserves userInfo.displayName & config.subject synced from StarMeet Panel
 // ==============================================================================
 config.defaultLanguage = 'fa';
 config.prejoinConfig = {
   enabled: true,
   hideDisplayName: false,
+};
+if (!config.subject) {
+  config.subject = 'StarMeet';
+}
+if (typeof window !== 'undefined' && window.location) {
+  var _smOrigin = window.location.origin;
+  var _smWsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  config.bosh = _smOrigin + '/http-bind';
+  config.websocket = _smWsProto + '//' + window.location.host + '/xmpp-websocket';
+}
+config.p2p = {
+  enabled: true,
 };
 config.disableDeepLinking = true;
 config.disableThirdPartyRequests = true;
@@ -21,7 +34,6 @@ config.lobby = {
   autoKnock: true,
   enableChat: true,
 };
-config.subject = 'StarMeet';
 config.analytics = {
   disabled: true,
 };

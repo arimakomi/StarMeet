@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>StarMeet — پلتفرم جلسات ویدیویی و پنل کاربری</title>
+  <title>StarMeet — پلتفرم جلسات ویدیویی آنلاین</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Vazirmatn:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Vazirmatn:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
   <style>
     :root {
       --bg: #FAF7F0;
@@ -25,10 +25,11 @@
       background-size: 20px 20px;
       color: var(--ink);
     }
-    .wrap { max-width: 1200px; margin: 0 auto; padding: 0 20px; }
-    .nb-card { background: #fff; border: 2px solid var(--ink); border-radius: 10px; box-shadow: 4px 4px 0 var(--ink); }
+    .wrap { max-width: 1220px; margin: 0 auto; padding: 0 20px; }
+    .nb-card { background: #fff; border: 2px solid var(--ink); border-radius: 12px; box-shadow: 4px 4px 0 var(--ink); }
+    .nb-card-sm { background: #fff; border: 2px solid var(--ink); border-radius: 10px; box-shadow: 3px 3px 0 var(--ink); }
     .nb-btn {
-      font-family: inherit; font-weight: 700; font-size: 13px; padding: 10px 18px;
+      font-family: inherit; font-weight: 800; font-size: 13px; padding: 10px 18px;
       border: 2px solid var(--ink); border-radius: 8px; box-shadow: 3px 3px 0 var(--ink);
       cursor: pointer; background: #fff; color: var(--ink); transition: transform 120ms ease, box-shadow 120ms ease;
       white-space: nowrap;
@@ -39,7 +40,7 @@
     .nb-btn-brand { background: var(--brand); color: #fff; }
     .nb-btn-dark { background: var(--ink); color: #fff; }
     .nb-input {
-      width: 100%; font-family: inherit; font-size: 14px; padding: 11px 14px;
+      width: 100%; font-family: inherit; font-size: 14px; padding: 10px 14px;
       border: 2px solid var(--ink); border-radius: 8px; background: #fff; color: var(--ink); outline: none;
     }
     .nb-input:focus { box-shadow: 3px 3px 0 var(--ink); }
@@ -47,18 +48,25 @@
       position: sticky; top: 0; z-index: 30; background: #fff; border-bottom: 2px solid var(--ink);
     }
     .topbar { display: flex; align-items: center; justify-content: space-between; gap: 24px; height: 68px; }
-    .brand { font-size: 20px; font-weight: 800; letter-spacing: -0.02em; white-space: nowrap; }
-    nav { display: flex; gap: 20px; }
-    nav button { background: none; border: 0; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer; padding: 6px 2px; border-bottom: 2px solid transparent; }
-    nav button.active { border-bottom-color: var(--ink); }
-    .grid-2 { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 24px; align-items: stretch; }
+    .brand { font-size: 20px; font-weight: 900; letter-spacing: -0.02em; white-space: nowrap; cursor: pointer; }
+    nav { display: flex; gap: 22px; }
+    nav button { background: none; border: 0; font-family: inherit; font-size: 14px; font-weight: 800; cursor: pointer; padding: 6px 2px; border-bottom: 2px solid transparent; color: #525252; }
+    nav button.active { border-bottom-color: var(--ink); color: var(--ink); }
+    .sec { margin-top: 56px; }
+    .grid-2 { display: grid; grid-template-columns: 1.18fr 0.82fr; gap: 24px; align-items: stretch; }
+    .grid-2-eq { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 16px; }
     .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 18px; }
     .hidden { display: none !important; }
     .mono { font-family: 'JetBrains Mono', monospace; direction: ltr; display: inline-block; }
     .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
-    .list-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; border: 2px solid var(--ink); border-radius: 8px; background: #fff; margin-bottom: 10px; }
-    @media (max-width: 900px) { .grid-2, .grid-4, .grid-3 { grid-template-columns: 1fr; } nav { display: none; } }
+    .list-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px; border: 2px solid var(--ink); border-radius: 10px; background: #fff; margin-bottom: 10px; box-shadow: 3px 3px 0 var(--ink); }
+    details.faq { background: #fff; border: 2px solid var(--ink); border-radius: 10px; box-shadow: 3px 3px 0 var(--ink); margin-bottom: 12px; overflow: hidden; }
+    details.faq summary { list-style: none; padding: 16px 20px; font-weight: 800; font-size: 15px; cursor: pointer; display: flex; align-items: center; justify-content: space-between; }
+    details.faq summary::-webkit-details-marker { display: none; }
+    details.faq p { margin: 0; padding: 14px 20px 18px; background: var(--bg); border-top: 2px solid #e5e5e5; font-size: 14px; line-height: 1.85; color: #333; }
+    footer { margin-top: 64px; padding: 24px 0 40px; border-top: 2px solid var(--ink); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; font-size: 13px; }
+    @media (max-width: 900px) { .grid-2, .grid-2-eq, .grid-4, .grid-3 { grid-template-columns: 1fr; } nav { display: none; } }
   </style>
 </head>
 <body>
@@ -67,85 +75,262 @@
       <div class="brand" id="brandTitle">StarMeet</div>
       <nav>
         <button id="navHome" class="active" type="button">صفحه اصلی</button>
-        <button id="navPanel" type="button">پنل مدیریت و اتاق‌ها</button>
+        <button id="navPanel" type="button">پنل جلسات و اتاق‌ها</button>
       </nav>
       <button id="authActionBtn" class="nb-btn nb-btn-primary" type="button">ورود / ثبت‌نام</button>
     </div>
   </header>
 
   <main class="wrap" style="padding-top: 32px; padding-bottom: 56px;">
-    <!-- LANDING VIEW -->
+    <!-- END-USER VIDEO CONFERENCING LANDING VIEW -->
     <section id="landingView">
+      <!-- SECTION 1: HERO & INSTANT ROOM LAUNCHER -->
       <div class="grid-2">
         <div class="nb-card" style="padding: 32px; display: flex; flex-direction: column; justify-content: space-between; gap: 22px;">
           <div>
-            <h1 id="heroTitle" style="font-size: clamp(2rem, 3.8vw, 3.2rem); line-height: 1.2; margin: 0 0 14px; font-weight: 800;">
-              جلسات ویدیویی اختصاصی، سریع و ۱۰۰٪ محلی
+            <div style="font-size: 12px; font-weight: 800; color: #525252; margin-bottom: 10px;">
+              تماس تصویری HD بدون محدودیت زمان · مستقیم در مرورگر بدون نصب
+            </div>
+            <h1 id="heroTitle" style="font-size: clamp(1.9rem, 3.6vw, 3rem); line-height: 1.24; margin: 0 0 14px; font-weight: 900;">
+              جلسات ویدیویی شفاف، سریع و امن برای تیم‌ها و کلاس‌های آنلاین
             </h1>
-            <p id="heroSub" style="font-size: 15px; line-height: 1.8; margin: 0; color: #333;">پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا</p>
+            <p id="heroSub" style="font-size: 15px; line-height: 1.85; margin: 0; color: #333;">پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا</p>
           </div>
-          <div style="background: #FAF7F0; border: 2px solid #111; border-radius: 8px; padding: 16px;">
-            <label for="quickRoomInput" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 8px;">ساخت یا ورود فوری به اتاق جلسه</label>
+
+          <div id="heroLauncher" style="background: #FAF7F0; border: 2px solid #111; border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 12px;">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+              <span style="font-size: 13px; font-weight: 800;">شروع یا ورود فوری به اتاق جلسه</span>
+              <button id="heroRandomBtn" type="button" style="background: none; border: 0; font-family: inherit; font-size: 12px; font-weight: 800; cursor: pointer; text-decoration: underline;">شناسه تصادفی</button>
+            </div>
+            <div class="grid-2-eq">
+              <div>
+                <label for="quickDisplayName" style="display: block; font-size: 11px; font-weight: 800; margin-bottom: 5px;">نام نمایشی شما در جلسه</label>
+                <input id="quickDisplayName" class="nb-input" placeholder="مثلاً سارا کریمی" />
+              </div>
+              <div>
+                <label for="quickTitleInput" style="display: block; font-size: 11px; font-weight: 800; margin-bottom: 5px;">عنوان جلسه (نمایش در بالای اتاق)</label>
+                <input id="quickTitleInput" class="nb-input" value="جلسه هفتگی تیم" placeholder="مثلاً جلسه بررسی پروژه" />
+              </div>
+            </div>
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-              <input id="quickRoomInput" class="nb-input" style="flex: 1; min-width: 200px;" placeholder="نام اتاق (مثلاً team-sync)" value="team-sync" />
-              <button id="quickJoinBtn" class="nb-btn nb-btn-brand" type="button">شروع جلسه</button>
+              <input id="quickRoomInput" class="nb-input mono" style="flex: 1; min-width: 180px;" placeholder="team-sync" value="team-sync" />
+              <button id="quickJoinBtn" class="nb-btn nb-btn-brand" type="button">شروع و ورود به جلسه</button>
+            </div>
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: #444;">
+              <span id="liveRoomLinkPreview" class="mono" style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">-</span>
+              <button id="copyQuickLinkBtn" type="button" style="background: none; border: 0; font-family: inherit; font-size: 12px; font-weight: 800; cursor: pointer; text-decoration: underline;">کپی لینک دعوت</button>
             </div>
           </div>
+
           <div style="display: flex; gap: 12px; flex-wrap: wrap;">
-            <button id="heroOpenPanelBtn" class="nb-btn nb-btn-primary" type="button">ساخت حساب و ورود به پنل</button>
-            <button id="heroRandomBtn" class="nb-btn" type="button">تولید نام اتاق تصادفی</button>
+            <button id="heroOpenPanelBtn" class="nb-btn nb-btn-primary" type="button">ثبت‌نام رایگان و ساخت اتاق دائمی</button>
+            <button id="heroLoginBtn" class="nb-btn" type="button">ورود به حساب کاربری</button>
           </div>
         </div>
 
-        <div class="nb-card" style="padding: 28px; background: var(--mint); display: flex; flex-direction: column; justify-content: space-between; gap: 18px;">
-          <div>
-            <div style="font-size: 13px; font-weight: 700; margin-bottom: 8px;">وضعیت سرور محلی و دیتابیس</div>
-            <h2 style="margin: 0; font-size: 24px; font-weight: 800;">همه‌چیز روی سرور خودتان با SQLite</h2>
-            <p style="font-size: 14px; line-height: 1.75; margin: 10px 0 0;">
-              مدیریت کامل حساب‌های کاربری، اتاق‌های دائمی، زمان‌بندی جلسات و گزارش فعالیت‌ها بدون وابستگی به هیچ سرویس ابری خارجی.
-            </p>
+        <!-- LIVE NEO-BRUTALIST ROOM PREVIEW -->
+        <div class="nb-card" style="padding: 24px; background: var(--mint); display: flex; flex-direction: column; justify-content: space-between; gap: 16px;">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+            <div>
+              <div id="previewSubject" style="font-size: 16px; font-weight: 900;">جلسه هفتگی تیم</div>
+              <div id="previewSlug" class="mono" style="font-size: 12px; color: #262626;">/team-sync</div>
+            </div>
+            <span style="padding: 4px 10px; background: var(--yellow); border: 2px solid #111; border-radius: 6px; font-size: 11px; font-weight: 900;">کیفیت HD</span>
           </div>
-          <div class="nb-card" style="padding: 16px; background: #fff;">
-            <div style="font-size: 12px; color: #444; margin-bottom: 6px;">آدرس سرور Jitsi Meet</div>
-            <div id="meetUrlLabel" class="mono" style="font-size: 13px; font-weight: 700;">-</div>
+
+          <div style="background: var(--bg); background-image: radial-gradient(rgba(17,17,17,0.12) 1px, transparent 1px); background-size: 18px 18px; border: 2px solid #111; border-radius: 10px; padding: 16px;">
+            <div class="grid-2-eq" style="margin-bottom: 14px;">
+              <div style="background: #fff; border: 2px solid #111; border-radius: 10px; padding: 18px 12px; text-align: center; box-shadow: 3px 3px 0 var(--yellow);">
+                <div id="previewAvatar" style="width: 44px; height: 44px; margin: 0 auto 10px; border: 2px solid #111; border-radius: 8px; background: var(--brand); color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 900;">م</div>
+                <div id="previewDisplayName" style="font-size: 13px; font-weight: 800;">میزبان جلسه</div>
+                <div style="font-size: 11px; color: #525252; margin-top: 3px;">دوربین و صدا آماده</div>
+              </div>
+              <div style="background: #fff; border: 2px solid #111; border-radius: 10px; padding: 18px 12px; text-align: center; box-shadow: 3px 3px 0 #111;">
+                <div style="width: 44px; height: 44px; margin: 0 auto 10px; border: 2px solid #111; border-radius: 8px; background: var(--yellow); color: #111; display: flex; align-items: center; justify-content: center; font-weight: 900;">س</div>
+                <div style="font-size: 13px; font-weight: 800;">سارا کریمی</div>
+                <div style="font-size: 11px; color: #525252; margin-top: 3px;">متصل با مرورگر</div>
+              </div>
+            </div>
+            <div style="background: #fff; border: 2px solid #111; border-radius: 8px; padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 800; box-shadow: 2px 2px 0 #111;">
+              <span>اشتراک صفحه · چت زنده · لابی</span>
+              <span>HD 1080p</span>
+            </div>
           </div>
-          <div style="font-size: 13px; font-weight: 700;" id="bootstrapSummary">دیتابیس محلی SQLite آماده است</div>
+
+          <div class="nb-card-sm" style="padding: 13px 16px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; font-weight: 800;">
+            <span>نام و موضوع جلسه همگام با محیط ویدیویی</span>
+            <span style="color: #065F46;">آماده اتصال</span>
+          </div>
         </div>
       </div>
 
-      <div class="grid-4" style="margin-top: 22px;">
-        <div class="nb-card" style="padding: 18px;"><div style="font-size: 12px; color: #555;">موتور دیتابیس</div><div style="font-size: 18px; font-weight: 800; margin-top: 4px;">SQLite محلی</div></div>
-        <div class="nb-card" style="padding: 18px;"><div style="font-size: 12px; color: #555;">امنیت رمزها</div><div style="font-size: 18px; font-weight: 800; margin-top: 4px;">Scrypt + Salt</div></div>
-        <div class="nb-card" style="padding: 18px;"><div style="font-size: 12px; color: #555;">اتاق انتظار</div><div style="font-size: 18px; font-weight: 800; margin-top: 4px;">Lobby اختصاصی</div></div>
-        <div class="nb-card" style="padding: 18px;"><div style="font-size: 12px; color: #555;">استقرار</div><div style="font-size: 18px; font-weight: 800; margin-top: 4px;">۱۰۰٪ خودمیزبان</div></div>
+      <!-- SECTION 2: 4-CARD PROOF STRIP -->
+      <div class="grid-4 sec">
+        <div class="nb-card-sm" style="padding: 20px;">
+          <div style="font-size: 12px; font-weight: 800; color: #525252;">کیفیت تصویر و صدا</div>
+          <div style="font-size: 19px; font-weight: 900; margin-top: 6px;">شفاف HD 1080p</div>
+          <p style="font-size: 12px; color: #444; line-height: 1.7; margin: 6px 0 0;">تنظیم هوشمند کیفیت بر اساس سرعت اینترنت و صدای بدون نویز</p>
+        </div>
+        <div class="nb-card-sm" style="padding: 20px; background: var(--yellow);">
+          <div style="font-size: 12px; font-weight: 800;">ورود آنی بدون نصب</div>
+          <div style="font-size: 19px; font-weight: 900; margin-top: 6px;">۱۰۰٪ تحت مرورگر</div>
+          <p style="font-size: 12px; color: #222; line-height: 1.7; margin: 6px 0 0;">اجرا روی موبایل، تبلت و کامپیوتر تنها با کلیک روی لینک دعوت</p>
+        </div>
+        <div class="nb-card-sm" style="padding: 20px;">
+          <div style="font-size: 12px; font-weight: 800; color: #525252;">همکاری زنده</div>
+          <div style="font-size: 19px; font-weight: 900; margin-top: 6px;">اشتراک صفحه و چت</div>
+          <p style="font-size: 12px; color: #444; line-height: 1.7; margin: 6px 0 0;">نمایش اسلاید و پنجره کار هم‌زمان با چت متنی و بالا بردن دست</p>
+        </div>
+        <div class="nb-card-sm" style="padding: 20px; background: var(--lilac);">
+          <div style="font-size: 12px; font-weight: 800;">حریم خصوصی جلسه</div>
+          <div style="font-size: 19px; font-weight: 900; margin-top: 6px;">اتاق انتظار و رمز</div>
+          <p style="font-size: 12px; color: #222; line-height: 1.7; margin: 6px 0 0;">تأیید ورود مهمان‌ها در لابی و قفل کردن اتاق توسط میزبان</p>
+        </div>
       </div>
+
+      <!-- SECTION 3: 6-CARD FEATURES BENTO -->
+      <div class="sec">
+        <h2 style="font-size: 28px; font-weight: 900; margin: 0 0 8px;">همه امکاناتی که برای یک جلسه آنلاین بی‌نقص نیاز دارید</h2>
+        <p style="font-size: 15px; color: #444; margin: 0 0 22px;">محیطی تمیز، سریع و حرفه‌ای تا تمام تمرکز شما روی گفتگو و ارائه باشد.</p>
+        <div class="grid-3">
+          <article class="nb-card" style="padding: 24px;">
+            <h3 style="margin: 0 0 10px; font-size: 18px; font-weight: 900;">تماس تصویری گروهی با نمای هوشمند</h3>
+            <p style="margin: 0; font-size: 14px; line-height: 1.8; color: #444;">جابه‌جایی آسان بین نمای شبکه‌ای (Tile View) و تمرکز خودکار روی سخنران فعال با کیفیت پایدار.</p>
+          </article>
+          <article class="nb-card" style="padding: 24px; background: var(--mint);">
+            <h3 style="margin: 0 0 10px; font-size: 18px; font-weight: 900;">اشتراک‌گذاری صفحه با وضوح بالا</h3>
+            <p style="margin: 0; font-size: 14px; line-height: 1.8; color: #222;">ارائه اسلاید، فایل یا محیط برنامه‌نویسی تنها با یک کلیک و همراه با انتقال صدای سیستم.</p>
+          </article>
+          <article class="nb-card" style="padding: 24px;">
+            <h3 style="margin: 0 0 10px; font-size: 18px; font-weight: 900;">اتاق‌های دائمی با لینک اختصاصی</h3>
+            <p style="margin: 0; font-size: 14px; line-height: 1.8; color: #444;">برای هر تیم یا کلاس لینک ثابت بسازید تا اعضا همیشه با نام و عنوان مشخص وارد اتاق شوند.</p>
+          </article>
+          <article class="nb-card" style="padding: 24px; background: var(--lilac);">
+            <h3 style="margin: 0 0 10px; font-size: 18px; font-weight: 900;">تقویم و زمان‌بندی دقیق جلسات</h3>
+            <p style="margin: 0; font-size: 14px; line-height: 1.8; color: #222;">جلسات آینده را با تاریخ، ساعت و موضوع ثبت کنید و دعوت‌نامه آماده را برای شرکت‌کنندگان بفرستید.</p>
+          </article>
+          <article class="nb-card" style="padding: 24px;">
+            <h3 style="margin: 0 0 10px; font-size: 18px; font-weight: 900;">چت زنده، نظرسنجی و بالا بردن دست</h3>
+            <p style="margin: 0; font-size: 14px; line-height: 1.8; color: #444;">ارسال پیام و لینک در طول مکالمه و مدیریت منظم نوبت صحبت در جلسات گروهی و آموزشی.</p>
+          </article>
+          <article class="nb-card" style="padding: 24px; background: var(--yellow);">
+            <h3 style="margin: 0 0 10px; font-size: 18px; font-weight: 900;">اتاق انتظار (Lobby) و قفل رمزدار</h3>
+            <p style="margin: 0; font-size: 14px; line-height: 1.8; color: #222;">مهمان‌ها را پیش از ورود در اتاق انتظار نگه دارید و با قفل رمزدار امنیت جلسه را تضمین کنید.</p>
+          </article>
+        </div>
+      </div>
+
+      <!-- SECTION 4: 3-STEP HOW IT WORKS -->
+      <div class="nb-card sec" style="padding: 30px;">
+        <h2 style="font-size: 26px; font-weight: 900; margin: 0 0 8px;">چطور در کمتر از ۱۰ ثانیه جلسه را شروع کنید؟</h2>
+        <p style="font-size: 14px; color: #444; margin: 0 0 22px;">فقط سه قدم ساده و بدون نیاز به نصب هیچ برنامه‌ای.</p>
+        <div class="grid-3">
+          <div class="nb-card-sm" style="padding: 22px; background: var(--yellow);">
+            <div style="font-size: 28px; font-weight: 900; margin-bottom: 8px;">۰۱</div>
+            <div style="font-size: 16px; font-weight: 900; margin-bottom: 6px;">نام خود و موضوع جلسه را بنویسید</div>
+            <p style="margin: 0; font-size: 13px; line-height: 1.8;">نام نمایشی شما و عنوان جلسه به‌صورت خودکار به صفحه تماس ویدیویی منتقل می‌شود.</p>
+          </div>
+          <div class="nb-card-sm" style="padding: 22px; background: var(--mint);">
+            <div style="font-size: 28px; font-weight: 900; margin-bottom: 8px;">۰۲</div>
+            <div style="font-size: 16px; font-weight: 900; margin-bottom: 6px;">لینک دعوت را برای مهمان‌ها بفرستید</div>
+            <p style="margin: 0; font-size: 13px; line-height: 1.8;">لینک اتاق را با یک کلیک کپی کنید و در پیام‌رسان یا ایمیل با اعضای جلسه به اشتراک بگذارید.</p>
+          </div>
+          <div class="nb-card-sm" style="padding: 22px; background: var(--lilac);">
+            <div style="font-size: 28px; font-weight: 900; margin-bottom: 8px;">۰۳</div>
+            <div style="font-size: 16px; font-weight: 900; margin-bottom: 6px;">با تصویر شفاف و بدون قطعی گفتگو کنید</div>
+            <p style="margin: 0; font-size: 13px; line-height: 1.8;">صدا و دوربینتان را پیش از ورود بررسی کنید و با تمام ابزارهای ارائه و چت وارد گفتگو شوید.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTION 5: 4 USE CASES -->
+      <div class="sec">
+        <h2 style="font-size: 26px; font-weight: 900; margin: 0 0 8px;">ساخته‌شده برای هر سبک گفتگو و همکاری آنلاین</h2>
+        <p style="font-size: 14px; color: #444; margin: 0 0 22px;">مناسب تیم‌های دورکار، آموزشگاه‌ها، مشاوران و رویدادهای زنده.</p>
+        <div class="grid-4">
+          <div class="nb-card-sm" style="padding: 22px;">
+            <h3 style="margin: 0 0 8px; font-size: 16px; font-weight: 900;">تیم‌های کاری و استارتاپ‌ها</h3>
+            <p style="margin: 0; font-size: 13px; line-height: 1.75; color: #444;">اتاق دائمی برای استندآپ روزانه و مرور پروژه‌ها بدون محدودیت ۴۰ دقیقه‌ای.</p>
+          </div>
+          <div class="nb-card-sm" style="padding: 22px;">
+            <h3 style="margin: 0 0 8px; font-size: 16px; font-weight: 900;">کلاس‌های آنلاین و آموزشگاه‌ها</h3>
+            <p style="margin: 0; font-size: 13px; line-height: 1.75; color: #444;">تدریس زنده با اشتراک‌گذاری اسلاید، چت کلاسی و بالا بردن دست دانش‌آموزان.</p>
+          </div>
+          <div class="nb-card-sm" style="padding: 22px;">
+            <h3 style="margin: 0 0 8px; font-size: 16px; font-weight: 900;">مشاوره و مصاحبه‌های شغلی</h3>
+            <p style="margin: 0; font-size: 13px; line-height: 1.75; color: #444;">اتاق انتظار اختصاصی برای پذیرش منظم مراجعان با حفظ کامل حریم خصوصی.</p>
+          </div>
+          <div class="nb-card-sm" style="padding: 22px;">
+            <h3 style="margin: 0 0 8px; font-size: 16px; font-weight: 900;">وبینار و ارائه‌های گروهی</h3>
+            <p style="margin: 0; font-size: 13px; line-height: 1.75; color: #444;">برگزاری دمو و رویداد آنلاین با کیفیت پایدار و لینک دعوت ساده برای مهمان‌ها.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- SECTION 6: FAQ ACCORDION -->
+      <div class="sec">
+        <h2 style="font-size: 26px; font-weight: 900; margin: 0 0 18px;">سوالات متداول کاربران</h2>
+        <details class="faq" open>
+          <summary>آیا برای شرکت در جلسه باید برنامه‌ای نصب کنیم؟<span>+</span></summary>
+          <p>خیر. تمام جلسات به‌صورت مستقیم داخل مرورگر موبایل، تبلت و کامپیوتر اجرا می‌شوند و کافی است روی لینک دعوت کلیک کنید.</p>
+        </details>
+        <details class="faq">
+          <summary>چطور نام نمایشی و عنوان جلسه در اتاق ویدیویی نمایش داده می‌شود؟<span>+</span></summary>
+          <p>نام نمایشی و عنوان جلسه‌ای که در فرم صفحه اصلی یا داخل پنل کاربری وارد می‌کنید، به‌طور خودکار با محیط تماس ویدیویی همگام می‌شود.</p>
+        </details>
+        <details class="faq">
+          <summary>آیا مهمان‌ها بدون ثبت‌نام می‌توانند وارد اتاق شوند؟<span>+</span></summary>
+          <p>بله. مهمان‌ها تنها با باز کردن لینک دعوت و نوشتن نام خود می‌توانند وارد جلسه شوند و نیازی به ساخت حساب ندارند.</p>
+        </details>
+        <details class="faq">
+          <summary>چطور می‌توان از ورود افراد متفرقه جلوگیری کرد؟<span>+</span></summary>
+          <p>در پنل کاربری می‌توانید برای هر اتاق قابلیت اتاق انتظار (Lobby) یا رمز ورود قرار دهید تا تنها با تأیید میزبان وارد گفتگو شوند.</p>
+        </details>
+      </div>
+
+      <!-- SECTION 7: FINAL CTA BANNER -->
+      <div class="nb-card sec" style="padding: 34px; background: var(--yellow); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 20px;">
+        <div style="max-width: 660px;">
+          <h2 style="margin: 0 0 8px; font-size: 26px; font-weight: 900;">آماده برگزاری اولین جلسه شفاف و بی‌دردسر هستید؟</h2>
+          <p style="margin: 0; font-size: 15px; line-height: 1.8;">همین حالا اتاق جلسه خود را باز کنید یا حساب کاربری رایگان بسازید تا اتاق‌های دائمی و تقویم جلساتتان همیشه آماده باشد.</p>
+        </div>
+        <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+          <button id="finalStartBtn" class="nb-btn nb-btn-dark" type="button">شروع جلسه فوری</button>
+          <button id="finalSignupBtn" class="nb-btn" type="button">ثبت‌نام رایگان</button>
+        </div>
+      </div>
+
+      <footer>
+        <div style="font-weight: 900;"><span id="footerBrand">StarMeet</span> · پلتفرم اختصاصی جلسات ویدیویی آنلاین</div>
+        <div style="display: flex; gap: 18px; font-weight: 800;">
+          <button id="footerStartBtn" type="button" style="background: none; border: 0; font-family: inherit; font-weight: 800; cursor: pointer;">شروع جلسه</button>
+          <button id="footerPanelBtn" type="button" style="background: none; border: 0; font-family: inherit; font-weight: 800; cursor: pointer;">پنل جلسات</button>
+        </div>
+      </footer>
     </section>
 
-    <!-- AUTH VIEW -->
-    <section id="authView" class="hidden" style="max-width: 480px; margin: 20px auto;">
+    <!-- AUTH VIEW (CLEAN — NO FIRST-ADMIN BANNER) -->
+    <section id="authView" class="hidden" style="max-width: 480px; margin: 28px auto;">
       <div class="nb-card" style="padding: 28px;">
         <div style="display: flex; gap: 8px; margin-bottom: 20px;">
           <button id="tabLoginBtn" class="nb-btn nb-btn-dark" style="flex: 1;" type="button">ورود به حساب</button>
-          <button id="tabRegisterBtn" class="nb-btn" style="flex: 1;" type="button">ثبت‌نام جدید</button>
-        </div>
-        <div id="firstAdminNotice" class="hidden" style="padding: 12px; background: var(--yellow); border: 2px solid #111; border-radius: 8px; font-size: 13px; font-weight: 700; margin-bottom: 16px;">
-          اولین حساب ثبت‌نام‌شده به صورت خودکار مدیر کل (Admin) سرور می‌شود.
+          <button id="tabRegisterBtn" class="nb-btn" style="flex: 1;" type="button">ثبت‌نام رایگان</button>
         </div>
         <form id="authForm" style="display: flex; flex-direction: column; gap: 14px;">
           <div id="fullNameWrap" class="hidden">
-            <label for="authFullName" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">نام و نام خانوادگی</label>
-            <input id="authFullName" class="nb-input" placeholder="مثلاً علی رضایی" />
+            <label for="authFullName" style="display: block; font-size: 13px; font-weight: 800; margin-bottom: 6px;">نام و نام خانوادگی (نام نمایشی در جلسات)</label>
+            <input id="authFullName" class="nb-input" placeholder="مثلاً سارا کریمی" />
           </div>
           <div>
-            <label for="authEmail" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">ایمیل</label>
-            <input id="authEmail" type="email" class="nb-input" placeholder="name@example.com" required />
+            <label for="authEmail" style="display: block; font-size: 13px; font-weight: 800; margin-bottom: 6px;">ایمیل</label>
+            <input id="authEmail" type="email" class="nb-input" placeholder="you@example.com" required />
           </div>
           <div>
-            <label for="authPassword" style="display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px;">رمز عبور</label>
+            <label for="authPassword" style="display: block; font-size: 13px; font-weight: 800; margin-bottom: 6px;">رمز عبور</label>
             <input id="authPassword" type="password" class="nb-input" placeholder="حداقل ۶ کاراکتر" required />
           </div>
-          <div id="authError" style="color: #B91C1C; font-size: 13px; font-weight: 700;"></div>
-          <button id="authSubmitBtn" class="nb-btn nb-btn-primary" type="submit">ورود به پنل</button>
+          <div id="authError" style="color: #B91C1C; font-size: 13px; font-weight: 800;"></div>
+          <button id="authSubmitBtn" class="nb-btn nb-btn-primary" type="submit">ورود به پنل جلسات</button>
         </form>
       </div>
     </section>
@@ -154,8 +339,8 @@
     <section id="panelView" class="hidden">
       <div class="nb-card" style="padding: 20px; margin-bottom: 20px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; background: var(--yellow);">
         <div>
-          <div style="font-size: 12px; font-weight: 700;">پنل کامل مدیریت و جلسات</div>
-          <div id="panelUserGreeting" style="font-size: 20px; font-weight: 800;">خوش آمدید</div>
+          <div style="font-size: 12px; font-weight: 800;">پنل جلسات و اتاق‌های شما</div>
+          <div id="panelUserGreeting" style="font-size: 20px; font-weight: 900;">خوش آمدید</div>
         </div>
         <div style="display: flex; gap: 8px;">
           <button id="logoutBtn" class="nb-btn nb-btn-dark" type="button">خروج از حساب</button>
@@ -166,16 +351,16 @@
         <button class="nb-btn nb-btn-dark" data-panel-tab="rooms" type="button">اتاق‌ها و لینک دعوت</button>
         <button class="nb-btn" data-panel-tab="meetings" type="button">زمان‌بندی جلسات</button>
         <button class="nb-btn" data-panel-tab="users" id="usersTabBtn" type="button">کاربران و نقش‌ها</button>
-        <button class="nb-btn" data-panel-tab="logs" type="button">گزارش فعالیت و دیتابیس</button>
+        <button class="nb-btn" data-panel-tab="logs" type="button">گزارش فعالیت</button>
       </div>
 
       <!-- ROOMS TAB -->
       <div id="tabRooms">
         <div class="nb-card" style="padding: 20px; margin-bottom: 18px;">
-          <h3 style="margin: 0 0 12px;">ساخت اتاق جدید</h3>
+          <h3 style="margin: 0 0 12px;">ساخت اتاق جلسه جدید</h3>
           <form id="createRoomForm" style="display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px;">
-            <input id="roomTitleInput" class="nb-input" placeholder="عنوان اتاق (مثلاً جلسه فروش)" required />
-            <input id="roomSlugInput" class="nb-input" placeholder="شناسه انگلیسی (اختیاری)" />
+            <input id="roomTitleInput" class="nb-input" placeholder="عنوان جلسه (مثلاً جلسه تیم فروش)" required />
+            <input id="roomSlugInput" class="nb-input mono" placeholder="شناسه انگلیسی (اختیاری)" />
             <button class="nb-btn nb-btn-brand" type="submit">ایجاد اتاق</button>
           </form>
         </div>
@@ -201,7 +386,7 @@
         <div id="usersList"></div>
       </div>
 
-      <!-- LOGS & DB TAB -->
+      <!-- LOGS TAB -->
       <div id="tabLogs" class="hidden">
         <div class="nb-card" style="padding: 18px; margin-bottom: 16px; background: var(--lilac);" id="dbStatusBox"></div>
         <div id="logsList"></div>
@@ -214,14 +399,64 @@
       let authToken = null;
       let currentUser = null;
       let authMode = 'login';
-      let bootstrap = { appName: 'StarMeet', meetUrl: 'https://meet.example.com:8443' };
+      let bootstrap = {
+        appName: 'StarMeet',
+        meetUrl: 'https://meet.example.com:8443',
+        httpsPort: 8443,
+        serverIp: '',
+        redirectDomain: '',
+      };
 
       const $ = (id) => document.getElementById(id);
+
+      function getDynamicMeetBaseUrl() {
+        const host = window.location.hostname || bootstrap.serverIp || '127.0.0.1';
+        const httpsPort = Number(bootstrap.httpsPort || 8443);
+        return httpsPort === 443 ? 'https://' + host : 'https://' + host + ':' + httpsPort;
+      }
+
+      function sanitizeClientSlug(raw) {
+        const cleaned = String(raw || '')
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9\s-_]/g, '')
+          .replace(/\s+/g, '-')
+          .replace(/-+/g, '-')
+          .replace(/^-|-$/g, '')
+          .slice(0, 48);
+        return cleaned || 'team-sync';
+      }
+
+      function buildSyncedMeetUrl(slug, title, displayName) {
+        const cleanSlug = sanitizeClientSlug(slug);
+        const cleanTitle = String(title || cleanSlug).trim();
+        const cleanName = String(displayName || (currentUser && currentUser.fullName) || 'میزبان جلسه').trim();
+        const hashParts = [
+          'userInfo.displayName=' + encodeURIComponent(JSON.stringify(cleanName)),
+          'config.subject=' + encodeURIComponent(JSON.stringify(cleanTitle)),
+          'config.prejoinConfig.enabled=true',
+        ];
+        if (currentUser && currentUser.email) {
+          hashParts.push('userInfo.email=' + encodeURIComponent(JSON.stringify(currentUser.email)));
+        }
+        return getDynamicMeetBaseUrl() + '/' + encodeURIComponent(cleanSlug) + '#' + hashParts.join('&');
+      }
+
+      function refreshHeroPreview() {
+        const slug = sanitizeClientSlug($('quickRoomInput').value);
+        const title = ($('quickTitleInput').value || slug).trim();
+        const name = ($('quickDisplayName').value || (currentUser && currentUser.fullName) || 'میزبان جلسه').trim();
+        $('previewSubject').textContent = title;
+        $('previewSlug').textContent = '/' + slug;
+        $('previewDisplayName').textContent = name;
+        $('previewAvatar').textContent = name.slice(0, 1).toUpperCase();
+        $('liveRoomLinkPreview').textContent = getDynamicMeetBaseUrl() + '/' + slug;
+      }
 
       async function api(path, opts = {}) {
         const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
         if (authToken) headers.Authorization = 'Bearer ' + authToken;
-        const res = await fetch(path, Object.assign({}, opts, { headers }));
+        const res = await fetch(path, Object.assign({ credentials: 'same-origin' }, opts, { headers }));
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || 'خطا در ارتباط با سرور');
         return data;
@@ -240,8 +475,18 @@
         $('fullNameWrap').classList.toggle('hidden', mode !== 'register');
         $('tabLoginBtn').className = mode === 'login' ? 'nb-btn nb-btn-dark' : 'nb-btn';
         $('tabRegisterBtn').className = mode === 'register' ? 'nb-btn nb-btn-dark' : 'nb-btn';
-        $('authSubmitBtn').textContent = mode === 'register' ? 'ثبت‌نام و ورود به پنل' : 'ورود به پنل';
+        $('authSubmitBtn').textContent = mode === 'register' ? 'ثبت‌نام و ورود به پنل جلسات' : 'ورود به پنل جلسات';
         $('authError').textContent = '';
+      }
+
+      function applySignedInUser(user) {
+        currentUser = user;
+        $('authActionBtn').textContent = currentUser.fullName;
+        $('panelUserGreeting').textContent = 'خوش آمدید، ' + currentUser.fullName;
+        if (!$('quickDisplayName').value.trim()) {
+          $('quickDisplayName').value = currentUser.fullName;
+          refreshHeroPreview();
+        }
       }
 
       function createRow(titleText, subText, buttons) {
@@ -261,6 +506,7 @@
         const actions = document.createElement('div');
         actions.style.display = 'flex';
         actions.style.gap = '8px';
+        actions.style.flexWrap = 'wrap';
         buttons.forEach((b) => actions.appendChild(b));
         row.appendChild(info);
         row.appendChild(actions);
@@ -278,29 +524,46 @@
         const roomsEl = $('roomsList');
         roomsEl.textContent = '';
         roomsRes.rooms.forEach((r) => {
+          const copyBtn = document.createElement('button');
+          copyBtn.className = 'nb-btn nb-btn-primary';
+          copyBtn.textContent = 'کپی لینک دعوت';
+          copyBtn.onclick = () => {
+            const url = getDynamicMeetBaseUrl() + '/' + encodeURIComponent(r.slug);
+            navigator.clipboard && navigator.clipboard.writeText(url);
+            copyBtn.textContent = 'کپی شد';
+            setTimeout(() => { copyBtn.textContent = 'کپی لینک دعوت'; }, 1600);
+          };
           const openBtn = document.createElement('button');
           openBtn.className = 'nb-btn nb-btn-brand';
           openBtn.textContent = 'ورود به اتاق';
-          openBtn.onclick = () => { window.location.href = bootstrap.meetUrl.replace(/\/+$/, '') + '/' + encodeURIComponent(r.slug); };
+          openBtn.onclick = () => {
+            window.location.href = buildSyncedMeetUrl(r.slug, r.title, currentUser && currentUser.fullName);
+          };
           const delBtn = document.createElement('button');
           delBtn.className = 'nb-btn';
           delBtn.textContent = 'حذف';
           delBtn.onclick = async () => { await api('/api/rooms/' + r.id, { method: 'DELETE' }); loadPanelData(); };
-          roomsEl.appendChild(createRow(r.title, '/' + r.slug + ' · سازنده: ' + r.ownerName + ' · لابی: ' + (r.lobbyEnabled ? 'فعال' : 'غیرفعال'), [openBtn, delBtn]));
+          roomsEl.appendChild(createRow(r.title, '/' + r.slug + ' · میزبان: ' + r.ownerName + ' · لابی: ' + (r.lobbyEnabled ? 'فعال' : 'غیرفعال'), [copyBtn, openBtn, delBtn]));
         });
 
         const meetsEl = $('meetingsList');
         meetsEl.textContent = '';
         meetingsRes.meetings.forEach((m) => {
+          const joinBtn = document.createElement('button');
+          joinBtn.className = 'nb-btn nb-btn-brand';
+          joinBtn.textContent = 'شروع جلسه';
+          joinBtn.onclick = () => {
+            window.location.href = buildSyncedMeetUrl(m.roomSlug, m.title, currentUser && currentUser.fullName);
+          };
           const delBtn = document.createElement('button');
           delBtn.className = 'nb-btn';
           delBtn.textContent = 'حذف';
           delBtn.onclick = async () => { await api('/api/meetings/' + m.id, { method: 'DELETE' }); loadPanelData(); };
-          meetsEl.appendChild(createRow(m.title, m.date + ' ساعت ' + m.time + ' · اتاق: /' + m.roomSlug, [delBtn]));
+          meetsEl.appendChild(createRow(m.title, m.date + ' ساعت ' + m.time + ' · اتاق: /' + m.roomSlug, [joinBtn, delBtn]));
         });
 
         $('dbStatusBox').textContent =
-          'دیتابیس محلی: ' + dbRes.engine + ' (' + dbRes.dbPath + ') · کاربران: ' + dbRes.tables.users + ' · اتاق‌ها: ' + dbRes.tables.rooms + ' · جلسات: ' + dbRes.tables.meetings;
+          'آمار پنل: ' + dbRes.tables.users + ' کاربر · ' + dbRes.tables.rooms + ' اتاق · ' + dbRes.tables.meetings + ' جلسه زمان‌بندی‌شده';
 
         const logsEl = $('logsList');
         logsEl.textContent = '';
@@ -332,28 +595,66 @@
         try {
           bootstrap = await api('/api/bootstrap');
           $('brandTitle').textContent = bootstrap.appName;
+          $('footerBrand').textContent = bootstrap.appName;
           $('heroSub').textContent = bootstrap.welcomeSubtitle;
-          $('meetUrlLabel').textContent = bootstrap.meetUrl;
-          $('bootstrapSummary').textContent = 'کاربران ثبت‌شده: ' + bootstrap.stats.users + ' · اتاق‌های فعال: ' + bootstrap.stats.rooms + ' · دیتابیس محلی SQLite';
-          if (bootstrap.needsFirstAdmin) {
-            $('firstAdminNotice').classList.remove('hidden');
-            setAuthMode('register');
+        } catch {}
+        refreshHeroPreview();
+        try {
+          const me = await api('/api/auth/me');
+          if (me && me.user) {
+            applySignedInUser(me.user);
+            await loadPanelData();
           }
-        } catch (e) {
-          $('bootstrapSummary').textContent = 'آماده اتصال به سرور محلی';
-        }
+        } catch {}
       }
 
+      $('brandTitle').onclick = () => showView('landing');
       $('navHome').onclick = () => showView('landing');
-      $('navPanel').onclick = () => showView(currentUser ? 'panel' : 'auth');
-      $('authActionBtn').onclick = () => showView(currentUser ? 'panel' : 'auth');
-      $('heroOpenPanelBtn').onclick = () => showView(currentUser ? 'panel' : 'auth');
+      $('navPanel').onclick = () => {
+        if (currentUser) { showView('panel'); loadPanelData(); } else { setAuthMode('login'); showView('auth'); }
+      };
+      $('authActionBtn').onclick = () => {
+        if (currentUser) { showView('panel'); loadPanelData(); } else { setAuthMode('login'); showView('auth'); }
+      };
+      $('heroOpenPanelBtn').onclick = () => {
+        if (currentUser) { showView('panel'); loadPanelData(); } else { setAuthMode('register'); showView('auth'); }
+      };
+      $('heroLoginBtn').onclick = () => {
+        if (currentUser) { showView('panel'); loadPanelData(); } else { setAuthMode('login'); showView('auth'); }
+      };
+      $('finalSignupBtn').onclick = () => {
+        if (currentUser) { showView('panel'); loadPanelData(); } else { setAuthMode('register'); showView('auth'); }
+      };
+      $('finalStartBtn').onclick = () => { $('heroLauncher').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+      $('footerStartBtn').onclick = () => { $('heroLauncher').scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+      $('footerPanelBtn').onclick = () => {
+        if (currentUser) { showView('panel'); loadPanelData(); } else { setAuthMode('login'); showView('auth'); }
+      };
+
       $('tabLoginBtn').onclick = () => setAuthMode('login');
       $('tabRegisterBtn').onclick = () => setAuthMode('register');
-      $('heroRandomBtn').onclick = () => { $('quickRoomInput').value = 'meet-' + Math.random().toString(36).slice(2, 7); };
+
+      $('quickDisplayName').oninput = refreshHeroPreview;
+      $('quickTitleInput').oninput = refreshHeroPreview;
+      $('quickRoomInput').oninput = refreshHeroPreview;
+
+      $('heroRandomBtn').onclick = () => {
+        $('quickRoomInput').value = 'meet-' + Math.random().toString(36).slice(2, 7);
+        refreshHeroPreview();
+      };
+
+      $('copyQuickLinkBtn').onclick = () => {
+        const url = getDynamicMeetBaseUrl() + '/' + sanitizeClientSlug($('quickRoomInput').value);
+        navigator.clipboard && navigator.clipboard.writeText(url);
+        $('copyQuickLinkBtn').textContent = 'کپی شد';
+        setTimeout(() => { $('copyQuickLinkBtn').textContent = 'کپی لینک دعوت'; }, 1600);
+      };
+
       $('quickJoinBtn').onclick = () => {
-        const slug = ($('quickRoomInput').value || 'team-sync').trim().replace(/\s+/g, '-');
-        window.location.href = bootstrap.meetUrl.replace(/\/+$/, '') + '/' + encodeURIComponent(slug);
+        const slug = sanitizeClientSlug($('quickRoomInput').value);
+        const title = ($('quickTitleInput').value || slug).trim();
+        const displayName = ($('quickDisplayName').value || (currentUser && currentUser.fullName) || 'میزبان جلسه').trim();
+        window.location.href = buildSyncedMeetUrl(slug, title, displayName);
       };
 
       $('authForm').onsubmit = async (e) => {
@@ -368,9 +669,7 @@
           };
           const res = await api(endpoint, { method: 'POST', body: JSON.stringify(payload) });
           authToken = res.token;
-          currentUser = res.user;
-          $('authActionBtn').textContent = currentUser.fullName;
-          $('panelUserGreeting').textContent = 'خوش آمدید، ' + currentUser.fullName + ' (' + currentUser.role + ')';
+          applySignedInUser(res.user);
           showView('panel');
           await loadPanelData();
         } catch (err) {

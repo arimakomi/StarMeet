@@ -1,5 +1,5 @@
 // ==============================================================================
-// StarMeet Local Portal Server (Node.js 22 Built-in SQLite + Scrypt Auth)
+// StarMeet Local Portal Server (Node.js 22 Built-in SQLite + Scrypt + HttpOnly Cookie Auth)
 // Repository: https://github.com/arimakomi/starmeet
 // Zero external packages — 100% local SQLite database at STARMEET_DB_PATH
 // ==============================================================================
@@ -15,11 +15,17 @@ const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 
 const PORT = Number(process.env.PORTAL_PORT || 3080);
+const HTTP_PORT = Number(process.env.HTTP_PORT || 8080);
+const HTTPS_PORT = Number(process.env.HTTPS_PORT || 8443);
+const SERVER_IP = String(process.env.SERVER_IP || '').trim();
+const REDIRECT_DOMAIN = String(process.env.STARMEET_REDIRECT_DOMAIN || '').trim();
 const DB_PATH = path.resolve(process.env.STARMEET_DB_PATH || '/data/starmeet.db');
 const DEFAULT_APP_NAME = process.env.STARMEET_APP_NAME || 'StarMeet';
 const DEFAULT_SUBTITLE = process.env.STARMEET_SUBTITLE || 'پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا';
 const DEFAULT_PRIMARY = process.env.STARMEET_PRIMARY_COLOR || '#2563EB';
 const DEFAULT_MEET_URL = (process.env.PUBLIC_URL || 'https://meet.example.com:8443').replace(/\/+$/, '');
+const SESSION_COOKIE_NAME = 'starmeet_sid';
+const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 const db = new DatabaseSync(DB_PATH);
@@ -122,7 +128,7 @@ function sanitizeSlug(raw) {
   const cleaned = String(raw || '')
     .trim()
     .toLowerCase()
-    .replace(/[^a-z0-9\u0600-\u06ff\s-_]/g, '')
+    .replace(/[^a-z0-9\s-_]/g, '')
     .replace(/\s+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '')
@@ -192,13 +198,52 @@ function toPublicMeeting(row) {
   };
 }
 
-function sendJson(res, status, payload) {
+function parseCookies(req) {
+  const header = req.headers.cookie || '';
+  const map = {};
+  if (!header) return map;
+  for (const part of header.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      try {
+        map[key] = decodeURIComponent(val);
+      } catch {
+        map[key] = val;
+      }
+    }
+  }
+  return map;
+}
+
+function isHttpsRequest(req) {
+  const proto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+  return proto === 'https' || Boolean(req.socket && req.socket.encrypted);
+}
+
+function buildSessionCookie(req, token, maxAgeSeconds) {
+  const parts = [
+    SESSION_COOKIE_NAME + '=' + encodeURIComponent(token),
+    'Path=/',
+    'HttpOnly',
+    'SameSite=Lax',
+    'Max-Age=' + String(maxAgeSeconds),
+  ];
+  if (isHttpsRequest(req)) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+function sendJson(res, status, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
-  res.writeHead(status, {
+  res.writeHead(status, Object.assign({
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     'X-Content-Type-Options': 'nosniff',
-  });
+  }, extraHeaders));
   res.end(body);
 }
 
@@ -225,9 +270,15 @@ function readJsonBody(req) {
 }
 
 function getAuthContext(req) {
+  let token = '';
   const auth = req.headers.authorization || '';
-  if (!auth.startsWith('Bearer ')) return null;
-  const token = auth.slice(7).trim();
+  if (auth.startsWith('Bearer ')) {
+    token = auth.slice(7).trim();
+  }
+  if (!token) {
+    const cookies = parseCookies(req);
+    token = String(cookies[SESSION_COOKIE_NAME] || '').trim();
+  }
   if (!token || token.length < 32) return null;
   const now = new Date().toISOString();
   const row = db
@@ -244,7 +295,7 @@ function getAuthContext(req) {
 function createSession(userId) {
   const token = crypto.randomBytes(32).toString('hex');
   const now = new Date();
-  const expires = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+  const expires = new Date(now.getTime() + SESSION_TTL_SECONDS * 1000);
   db.prepare('INSERT INTO sessions (token, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)').run(
     token,
     userId,
@@ -274,13 +325,16 @@ const server = http.createServer(async (req, res) => {
         welcomeSubtitle: settings.welcome_subtitle || DEFAULT_SUBTITLE,
         primaryColor: settings.primary_color || DEFAULT_PRIMARY,
         meetUrl: settings.meet_url || DEFAULT_MEET_URL,
+        httpPort: HTTP_PORT,
+        httpsPort: HTTPS_PORT,
+        serverIp: SERVER_IP,
+        redirectDomain: REDIRECT_DOMAIN,
         allowSignup: settings.allow_signup !== '0',
-        needsFirstAdmin: Number(userCount) === 0,
         stats: { users: Number(userCount), rooms: Number(roomCount) },
       });
     }
 
-    // Auth: Register (First user atomically claims Admin role)
+    // Auth: Register (First user silently and atomically claims Admin role)
     if (method === 'POST' && pathname === '/api/auth/register') {
       const body = await readJsonBody(req);
       const fullName = String(body.fullName || '').trim();
@@ -313,7 +367,7 @@ const server = http.createServer(async (req, res) => {
            VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)`
         ).run(id, fullName, email, role, salt, hash, now, now);
         createdUser = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
-        addLog(fullName, total === 0 ? 'ثبت‌نام اولین مدیر سیستم' : 'ثبت‌نام کاربر جدید', email + ' (' + role + ')', 'auth');
+        addLog(fullName, 'ثبت‌نام کاربر جدید', email + ' (' + role + ')', 'auth');
         db.exec('COMMIT');
       } catch (e) {
         db.exec('ROLLBACK');
@@ -321,7 +375,12 @@ const server = http.createServer(async (req, res) => {
       }
 
       const token = createSession(createdUser.id);
-      return sendJson(res, 201, { token, user: toPublicUser(createdUser) });
+      return sendJson(
+        res,
+        201,
+        { token, user: toPublicUser(createdUser) },
+        { 'Set-Cookie': buildSessionCookie(req, token, SESSION_TTL_SECONDS) }
+      );
     }
 
     // Auth: Login
@@ -341,7 +400,12 @@ const server = http.createServer(async (req, res) => {
       addLog(user.full_name, 'ورود به پنل', user.email, 'auth');
       const token = createSession(user.id);
       const refreshed = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
-      return sendJson(res, 200, { token, user: toPublicUser(refreshed) });
+      return sendJson(
+        res,
+        200,
+        { token, user: toPublicUser(refreshed) },
+        { 'Set-Cookie': buildSessionCookie(req, token, SESSION_TTL_SECONDS) }
+      );
     }
 
     // Auth: Logout & Me
@@ -350,7 +414,12 @@ const server = http.createServer(async (req, res) => {
       if (ctx) {
         db.prepare('DELETE FROM sessions WHERE token = ?').run(ctx.token);
       }
-      return sendJson(res, 200, { ok: true });
+      return sendJson(
+        res,
+        200,
+        { ok: true },
+        { 'Set-Cookie': buildSessionCookie(req, '', 0) }
+      );
     }
 
     if (method === 'GET' && pathname === '/api/auth/me') {

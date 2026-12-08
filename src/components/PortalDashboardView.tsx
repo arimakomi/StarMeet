@@ -35,7 +35,7 @@ interface PortalDashboardViewProps {
   currentUser: PublicPortalUser;
   onLogout: () => void;
   onConfigChange: (patch: Partial<StarMeetConfig>) => void;
-  onJoinRoom: (slug: string) => void;
+  onJoinRoom: (payload: { slug: string; title?: string; displayName?: string }) => void;
   onCreateRoom: (input: {
     title: string;
     slug: string;
@@ -374,7 +374,13 @@ export function PortalDashboardView({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onJoinRoom(room.slug)}
+                          onClick={() =>
+                            onJoinRoom({
+                              slug: room.slug,
+                              title: room.title,
+                              displayName: currentUser.fullName,
+                            })
+                          }
                           className="nb-btn px-3.5 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap cursor-pointer"
                           style={{ backgroundColor: palette.base, color: palette.textOnPrimary }}
                         >
@@ -563,7 +569,13 @@ export function PortalDashboardView({
                     </button>
                     <button
                       type="button"
-                      onClick={() => onJoinRoom(room.slug)}
+                      onClick={() =>
+                        onJoinRoom({
+                          slug: room.slug,
+                          title: room.title,
+                          displayName: currentUser.fullName,
+                        })
+                      }
                       className="nb-btn px-3.5 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap cursor-pointer"
                       style={{ backgroundColor: palette.base, color: palette.textOnPrimary }}
                     >
@@ -748,7 +760,13 @@ export function PortalDashboardView({
                       )}
                       <button
                         type="button"
-                        onClick={() => onJoinRoom(m.roomSlug)}
+                        onClick={() =>
+                          onJoinRoom({
+                            slug: m.roomSlug,
+                            title: m.title,
+                            displayName: currentUser.fullName,
+                          })
+                        }
                         className="nb-btn px-3.5 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap cursor-pointer"
                         style={{ backgroundColor: palette.base, color: palette.textOnPrimary }}
                       >
