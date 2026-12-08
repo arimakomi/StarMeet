@@ -437,6 +437,7 @@ config.enableWelcomePage = true;
 config.enableClosePage = false;
 config.prejoinConfig = { enabled: true, hideDisplayName: false };
 config.lobby = { autoKnock: ${lobby_bool}, enableChat: ${lobby_bool} };
+config.hideConferenceTimer = false;
 config.analytics = { disabled: true };
 EOF
 
@@ -444,93 +445,536 @@ EOF
 @import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap');
 :root {
   --starmeet-primary: ${PRIMARY_COLOR};
+}
+EOF
+  cat >> "${INSTALL_DIR}/branding/custom.css" <<'STARMEET_CUSTOM_CSS'
+html, body, button, input, textarea, select, option {
+  font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif !important;
+}
+:root {
   --starmeet-yellow: #FFE600;
   --starmeet-mint: #A7F3D0;
   --starmeet-lilac: #DDD6FE;
+  --starmeet-coral: #EF4444;
   --starmeet-ink: #111111;
+  --starmeet-muted: #3F3F46;
   --starmeet-canvas: #FAF7F0;
+  --starmeet-card: #FFFFFF;
 }
-html, body, button, input, textarea {
-  font-family: 'Vazirmatn', system-ui, -apple-system, sans-serif !important;
-}
-/* Neo-Brutalism Welcome & Prejoin Canvas */
+
+/* ============================================================================
+ * 1. Welcome, Pre-Join & Lobby Neo-Brutalism Surfaces + Legible Ink Contrast
+ * ============================================================================ */
 body.welcome-page,
 .welcome,
 .welcome .header,
-.premeeting-screen {
+.premeeting-screen,
+[class*="prejoin"],
+[class*="lobbyScreen"],
+[class*="lobby-screen"] {
   background-color: var(--starmeet-canvas) !important;
   background-image: radial-gradient(#11111118 1px, transparent 1px) !important;
   background-size: 20px 20px !important;
   color: var(--starmeet-ink) !important;
 }
+
 .welcome .header .header-text-title,
 .welcome .header .header-text-subtitle,
-.premeeting-screen .title {
+.premeeting-screen .title,
+.premeeting-screen h1,
+.premeeting-screen h2,
+.premeeting-screen h3,
+.premeeting-screen p,
+.premeeting-screen span,
+.premeeting-screen label,
+.welcome h1,
+.welcome h2,
+.welcome h3,
+.welcome p,
+.welcome span,
+.welcome label,
+[class*="prejoin"] h1,
+[class*="prejoin"] h2,
+[class*="prejoin"] h3,
+[class*="prejoin"] p,
+[class*="prejoin"] span,
+[class*="prejoin"] label,
+[class*="lobby"] h1,
+[class*="lobby"] h2,
+[class*="lobby"] p,
+[class*="lobby"] span,
+[class*="lobby"] label {
   color: var(--starmeet-ink) !important;
+}
+
+.welcome .header .header-text-title,
+.premeeting-screen .title {
   font-weight: 900 !important;
 }
+
 .welcome .header #enter_room,
-.premeeting-screen .content {
-  background: #FFFFFF !important;
-  border: 2px solid var(--starmeet-ink) !important;
-  box-shadow: 5px 5px 0 0 var(--starmeet-ink) !important;
-  border-radius: 12px !important;
+.premeeting-screen .content,
+.welcome .welcome-card,
+.welcome .welcome-card-column,
+[class*="prejoin"] [class*="content"],
+[class*="lobby"] [class*="content"] {
+  background-color: var(--starmeet-card) !important;
+  color: var(--starmeet-ink) !important;
+  border: 3px solid var(--starmeet-ink) !important;
+  box-shadow: 6px 6px 0 0 var(--starmeet-ink) !important;
+  border-radius: 14px !important;
 }
+
 .welcome .header .enter-room-input-container input,
-.premeeting-screen input[type="text"] {
-  background: #FFFFFF !important;
+.premeeting-screen input[type="text"],
+.premeeting-screen input,
+.premeeting-screen select,
+.premeeting-screen textarea,
+[class*="prejoin"] input,
+[class*="lobby"] input {
+  background-color: var(--starmeet-card) !important;
   color: var(--starmeet-ink) !important;
   border: 2px solid var(--starmeet-ink) !important;
   border-radius: 8px !important;
   font-weight: 700 !important;
 }
-/* Neo-Brutalism Primary CTA Buttons */
+
+.welcome input::placeholder,
+.premeeting-screen input::placeholder,
+[role="dialog"] input::placeholder,
+[role="dialog"] textarea::placeholder,
+#sideToolbarContainer input::placeholder,
+#sideToolbarContainer textarea::placeholder,
+.participants_pane input::placeholder {
+  color: #52525B !important;
+  opacity: 1 !important;
+}
+
+/* ============================================================================
+ * 2. Primary, Secondary & Neutral Neo-Brutalism Buttons
+ * ============================================================================ */
 .welcome .welcome-page-button,
 .primary-button,
 [data-testid="prejoin.joinMeeting"],
-button[class*="primary"] {
+button[class*="primary"],
+[class*="primaryButton"] {
   background-color: var(--starmeet-yellow) !important;
   border: 2px solid var(--starmeet-ink) !important;
   color: var(--starmeet-ink) !important;
   font-weight: 900 !important;
   border-radius: 10px !important;
   box-shadow: 3px 3px 0 0 var(--starmeet-ink) !important;
-  transition: transform 140ms ease, box-shadow 140ms ease !important;
+  transition: transform 140ms ease, box-shadow 140ms ease, background-color 140ms ease !important;
 }
+
+.welcome .welcome-page-button *,
+.primary-button *,
+[data-testid="prejoin.joinMeeting"] *,
+button[class*="primary"] * {
+  color: var(--starmeet-ink) !important;
+}
+
+.welcome .welcome-page-button svg,
+.primary-button svg,
+[data-testid="prejoin.joinMeeting"] svg,
+button[class*="primary"] svg {
+  fill: var(--starmeet-ink) !important;
+}
+
 .welcome .welcome-page-button:hover,
 .primary-button:hover,
-[data-testid="prejoin.joinMeeting"]:hover {
+[data-testid="prejoin.joinMeeting"]:hover,
+button[class*="primary"]:hover {
   transform: translate(-1px, -1px) !important;
   box-shadow: 4px 4px 0 0 var(--starmeet-ink) !important;
 }
-/* In-Meeting Neo-Brutalism Toolbox, Subject Badge & Panels */
-.toolbox-content-items {
-  background-color: var(--starmeet-canvas) !important;
-  border: 2px solid var(--starmeet-ink) !important;
-  box-shadow: 4px 4px 0 0 var(--starmeet-ink) !important;
-  border-radius: 12px !important;
-  padding: 6px 10px !important;
-}
-.toolbox-button .toolbox-icon {
-  background-color: #FFFFFF !important;
-  border: 2px solid var(--starmeet-ink) !important;
-  border-radius: 8px !important;
+
+button[class*="secondary"],
+button[class*="tertiary"],
+[role="dialog"] button:not([class*="primary"]):not([class*="destructive"]):not([class*="danger"]),
+.participants_pane button:not([class*="primary"]):not([class*="destructive"]):not([class*="danger"]),
+#sideToolbarContainer button:not([class*="primary"]):not([class*="destructive"]):not([class*="danger"]) {
+  background-color: var(--starmeet-card) !important;
   color: var(--starmeet-ink) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 10px !important;
+  box-shadow: 2px 2px 0 0 var(--starmeet-ink) !important;
+  font-weight: 800 !important;
 }
-.toolbox-button .toolbox-icon svg {
-  fill: var(--starmeet-ink) !important;
-}
-.toolbox-button[aria-pressed="true"] .toolbox-icon,
-.toolbox-icon.toggled {
+
+button[class*="secondary"]:hover,
+button[class*="tertiary"]:hover,
+[role="dialog"] button:not([class*="primary"]):not([class*="destructive"]):not([class*="danger"]):hover,
+.participants_pane button:not([class*="primary"]):not([class*="destructive"]):not([class*="danger"]):hover,
+#sideToolbarContainer button:not([class*="primary"]):not([class*="destructive"]):not([class*="danger"]):hover {
   background-color: var(--starmeet-yellow) !important;
   color: var(--starmeet-ink) !important;
 }
-.toolbox-button .hangup-button,
-.hangup-button {
-  background-color: #EF4444 !important;
+
+/* ============================================================================
+ * 3. In-Meeting Floating Neo-Brutalism Toolbar
+ * ============================================================================ */
+.toolbox-content-items {
+  background-color: var(--starmeet-canvas) !important;
+  border: 3px solid var(--starmeet-ink) !important;
+  box-shadow: 5px 5px 0 0 var(--starmeet-ink) !important;
+  border-radius: 14px !important;
+  padding: 6px 10px !important;
+}
+
+.toolbox-button .toolbox-icon {
+  background-color: var(--starmeet-card) !important;
   border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 10px !important;
+  color: var(--starmeet-ink) !important;
+  transition: transform 120ms ease, background-color 120ms ease, box-shadow 120ms ease !important;
+}
+
+.toolbox-button .toolbox-icon:hover {
+  background-color: var(--starmeet-yellow) !important;
+  transform: translate(-1px, -1px) !important;
   box-shadow: 2px 2px 0 0 var(--starmeet-ink) !important;
 }
+
+.toolbox-button .toolbox-icon svg,
+.toolbox-button .toolbox-icon svg path {
+  fill: var(--starmeet-ink) !important;
+  color: var(--starmeet-ink) !important;
+}
+
+.toolbox-button[aria-pressed="true"] .toolbox-icon,
+.toolbox-icon.toggled,
+[class*="toggled"] .toolbox-icon {
+  background-color: var(--starmeet-yellow) !important;
+  color: var(--starmeet-ink) !important;
+}
+
+.settings-button-small-icon,
+[class*="smallIcon"] {
+  background-color: var(--starmeet-card) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 6px !important;
+  color: var(--starmeet-ink) !important;
+}
+
+.settings-button-small-icon:hover,
+[class*="smallIcon"]:hover {
+  background-color: var(--starmeet-yellow) !important;
+}
+
+.settings-button-small-icon svg,
+[class*="smallIcon"] svg {
+  fill: var(--starmeet-ink) !important;
+}
+
+/* ============================================================================
+ * 4. Overflow Menus, Context Menus, Popover Menus & Reactions Popup
+ *    (Targets modern Jitsi TSS-React ContextMenu + ARIA menus completely)
+ * ============================================================================ */
+[role="menu"],
+[role="listbox"],
+.context-menu,
+[id*="overflow-context-menu"],
+[id*="context-menu"],
+[class*="contextMenu"]:not([class*="Item"]):not([class*="Icon"]):not([class*="Group"]),
+[class*="context-menu"]:not([class*="item"]),
+[class*="overflowMenu"]:not([class*="Item"]),
+[class*="overflow-menu"]:not([class*="item"]),
+.reactions-menu-container,
+[class*="reactionsMenu"],
+[class*="reactions-menu"],
+[class*="popoverContent"],
+.popover-content,
+[class*="drawer"],
+[class*="Drawer"],
+[class*="dropdownMenu"],
+[class*="selectMenu"],
+.atlaskit-portal [role="menu"],
+.atlaskit-portal [role="listbox"] {
+  background-color: var(--starmeet-canvas) !important;
+  color: var(--starmeet-ink) !important;
+  border: 3px solid var(--starmeet-ink) !important;
+  border-radius: 14px !important;
+  box-shadow: 6px 6px 0 0 var(--starmeet-ink) !important;
+}
+
+[role="menu"] *,
+[role="listbox"] *,
+.context-menu *,
+[id*="overflow-context-menu"] *,
+[id*="context-menu"] *,
+[class*="contextMenu"] *,
+[class*="context-menu"] *,
+[class*="overflowMenu"] *,
+[class*="overflow-menu"] *,
+.reactions-menu-container *,
+[class*="reactionsMenu"] *,
+[class*="drawer"] *,
+[class*="Drawer"] * {
+  color: var(--starmeet-ink) !important;
+}
+
+[role="menu"] svg,
+[role="menu"] svg path,
+[role="listbox"] svg,
+[role="listbox"] svg path,
+.context-menu svg,
+.context-menu svg path,
+[id*="overflow-context-menu"] svg,
+[id*="overflow-context-menu"] svg path,
+[class*="contextMenu"] svg,
+[class*="contextMenu"] svg path,
+[class*="overflowMenu"] svg,
+[class*="overflowMenu"] svg path,
+[class*="drawer"] svg,
+[class*="drawer"] svg path {
+  fill: var(--starmeet-ink) !important;
+  color: var(--starmeet-ink) !important;
+}
+
+[class*="contextMenuItemGroup"],
+[class*="itemGroup"],
+[role="menu"] hr,
+[class*="contextMenu"] hr {
+  border-color: var(--starmeet-ink) !important;
+  background-color: transparent !important;
+}
+
+[role="menuitem"],
+[role="option"],
+[class*="contextMenuItem"],
+[class*="context-menu-item"],
+[class*="overflowMenuItem"],
+[class*="overflow-menu-item"] {
+  background-color: transparent !important;
+  color: var(--starmeet-ink) !important;
+  font-weight: 700 !important;
+  border-radius: 8px !important;
+  transition: background-color 120ms ease !important;
+}
+
+[role="menuitem"]:hover,
+[role="menuitem"]:focus-visible,
+[role="option"]:hover,
+[role="option"][aria-selected="true"],
+[class*="contextMenuItem"]:hover,
+[class*="context-menu-item"]:hover,
+[class*="overflowMenuItem"]:hover,
+[class*="overflow-menu-item"]:hover {
+  background-color: var(--starmeet-yellow) !important;
+  color: var(--starmeet-ink) !important;
+  box-shadow: inset 0 0 0 2px var(--starmeet-ink) !important;
+}
+
+/* ============================================================================
+ * 5. Dialogs, Modals, Settings, Security, Invite, Shortcuts, Embed & Stats
+ * ============================================================================ */
+[role="dialog"],
+[aria-modal="true"],
+.atlaskit-portal [role="dialog"],
+[class*="modalDialog"],
+[class*="modal-dialog"],
+[class*="dialogContainer"],
+.settings-dialog,
+[class*="settingsDialog"],
+[class*="securityDialog"],
+[class*="inviteMore"],
+[class*="speakerStats"],
+[class*="virtualBackground"],
+[class*="keyboardShortcuts"],
+[class*="embedMeeting"],
+[class*="videoQuality"],
+[class*="baseDialog"] {
+  background-color: var(--starmeet-canvas) !important;
+  color: var(--starmeet-ink) !important;
+  border: 3px solid var(--starmeet-ink) !important;
+  border-radius: 16px !important;
+  box-shadow: 8px 8px 0 0 var(--starmeet-ink) !important;
+}
+
+[role="dialog"] [class*="header"],
+[aria-modal="true"] [class*="header"],
+[class*="modalHeader"] {
+  background-color: var(--starmeet-yellow) !important;
+  color: var(--starmeet-ink) !important;
+  border-bottom: 2px solid var(--starmeet-ink) !important;
+}
+
+[role="dialog"] [class*="content"],
+[role="dialog"] [class*="footer"],
+[aria-modal="true"] [class*="content"],
+[aria-modal="true"] [class*="footer"],
+[class*="modalFooter"] {
+  background-color: var(--starmeet-canvas) !important;
+  color: var(--starmeet-ink) !important;
+}
+
+[role="dialog"] [class*="footer"],
+[aria-modal="true"] [class*="footer"],
+[class*="modalFooter"] {
+  border-top: 2px solid var(--starmeet-ink) !important;
+}
+
+[role="dialog"] h1,
+[role="dialog"] h2,
+[role="dialog"] h3,
+[role="dialog"] h4,
+[role="dialog"] p,
+[role="dialog"] span,
+[role="dialog"] label,
+[role="dialog"] a,
+[role="dialog"] li,
+[role="dialog"] div,
+[aria-modal="true"] h1,
+[aria-modal="true"] h2,
+[aria-modal="true"] h3,
+[aria-modal="true"] p,
+[aria-modal="true"] span,
+[aria-modal="true"] label,
+[aria-modal="true"] a,
+[aria-modal="true"] li,
+[aria-modal="true"] div,
+.settings-dialog * {
+  color: var(--starmeet-ink) !important;
+}
+
+[role="dialog"] svg,
+[role="dialog"] svg path,
+[aria-modal="true"] svg,
+[aria-modal="true"] svg path,
+.settings-dialog svg,
+.settings-dialog svg path {
+  fill: var(--starmeet-ink) !important;
+  color: var(--starmeet-ink) !important;
+}
+
+[role="dialog"] input,
+[role="dialog"] textarea,
+[role="dialog"] select,
+[role="dialog"] [role="combobox"],
+[aria-modal="true"] input,
+[aria-modal="true"] textarea,
+[aria-modal="true"] select,
+.settings-dialog input,
+.settings-dialog select,
+.settings-dialog textarea {
+  background-color: var(--starmeet-card) !important;
+  color: var(--starmeet-ink) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 8px !important;
+  font-weight: 700 !important;
+}
+
+select option {
+  background-color: var(--starmeet-card) !important;
+  color: var(--starmeet-ink) !important;
+}
+
+/* Tabs across Settings, Chat/Polls & Dialogs */
+[role="tab"],
+[class*="tabButton"] {
+  background-color: var(--starmeet-card) !important;
+  color: var(--starmeet-ink) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 8px !important;
+  font-weight: 800 !important;
+}
+
+[role="tab"][aria-selected="true"],
+[class*="tabButton"][aria-selected="true"],
+[role="tab"][class*="selected"] {
+  background-color: var(--starmeet-yellow) !important;
+  color: var(--starmeet-ink) !important;
+  font-weight: 900 !important;
+}
+
+/* ============================================================================
+ * 6. Chat, Polls & Participants Sidebars
+ * ============================================================================ */
+#sideToolbarContainer,
+.participants_pane,
+[class*="participantsPane"],
+#chat_container,
+#chatconversation,
+[class*="chatContainer"],
+[class*="chat-panel"],
+[class*="pollsPane"],
+.polls-pane-content,
+[class*="paneContainer"] {
+  background-color: var(--starmeet-canvas) !important;
+  color: var(--starmeet-ink) !important;
+  border: 3px solid var(--starmeet-ink) !important;
+  box-shadow: 5px 5px 0 0 var(--starmeet-ink) !important;
+}
+
+#sideToolbarContainer *,
+.participants_pane *,
+[class*="participantsPane"] *,
+#chat_container *,
+[class*="pollsPane"] *,
+.polls-pane-content * {
+  color: var(--starmeet-ink) !important;
+}
+
+#sideToolbarContainer svg,
+#sideToolbarContainer svg path,
+.participants_pane svg,
+.participants_pane svg path,
+[class*="participantsPane"] svg,
+[class*="participantsPane"] svg path {
+  fill: var(--starmeet-ink) !important;
+  color: var(--starmeet-ink) !important;
+}
+
+#sideToolbarContainer input,
+#sideToolbarContainer textarea,
+.participants_pane input,
+[class*="participantsPane"] input,
+#chat-input-messagebox {
+  background-color: var(--starmeet-card) !important;
+  color: var(--starmeet-ink) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 10px !important;
+  font-weight: 600 !important;
+}
+
+.remoteuser,
+[class*="remoteMessage"],
+[class*="chatmessage"]:not(.localuser) {
+  background-color: var(--starmeet-card) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 3px 3px 0 0 var(--starmeet-ink) !important;
+  border-radius: 10px !important;
+  color: var(--starmeet-ink) !important;
+}
+
+.localuser,
+[class*="localMessage"] {
+  background-color: var(--starmeet-yellow) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 3px 3px 0 0 var(--starmeet-ink) !important;
+  border-radius: 10px !important;
+  color: var(--starmeet-ink) !important;
+}
+
+.participants_pane [class*="listItem"],
+[class*="participantsPane"] [class*="listItem"],
+[class*="participantItem"] {
+  background-color: var(--starmeet-card) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 10px !important;
+  margin-bottom: 6px !important;
+  color: var(--starmeet-ink) !important;
+}
+
+.participants_pane [class*="listItem"]:hover,
+[class*="participantsPane"] [class*="listItem"]:hover {
+  background-color: var(--starmeet-yellow) !important;
+}
+
+/* ============================================================================
+ * 7. Top Subject Header, Live Timer, Participant Count & Lonely Meeting Card
+ * ============================================================================ */
 .subject-info-container,
 .subject {
   background-color: var(--starmeet-yellow) !important;
@@ -540,20 +984,105 @@ button[class*="primary"] {
   border-radius: 10px !important;
   font-weight: 900 !important;
 }
+
+.subject *,
+.subject-info-container * {
+  color: var(--starmeet-ink) !important;
+}
+
+.subject svg,
+.subject-info-container svg {
+  fill: var(--starmeet-ink) !important;
+}
+
+[data-starmeet-raw-timer="1"] {
+  display: none !important;
+}
+
+.subject .starmeet-live-timer,
+.subject-info-container .starmeet-live-timer,
+.starmeet-live-timer {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  background-color: var(--starmeet-ink) !important;
+  color: var(--starmeet-yellow) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 7px !important;
+  padding: 1px 8px !important;
+  margin-inline-start: 8px !important;
+  font-weight: 900 !important;
+  font-size: 13px !important;
+  line-height: 1.4 !important;
+  font-variant-numeric: tabular-nums !important;
+  direction: ltr !important;
+  letter-spacing: 0.03em !important;
+}
+
+.participants-count,
+[class*="participantsCount"] {
+  background-color: var(--starmeet-card) !important;
+  color: var(--starmeet-ink) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  border-radius: 8px !important;
+  font-weight: 900 !important;
+}
+
+[class*="lonelyMeeting"],
+.lonely-meeting-container {
+  background-color: var(--starmeet-canvas) !important;
+  color: var(--starmeet-ink) !important;
+  border: 3px solid var(--starmeet-ink) !important;
+  box-shadow: 6px 6px 0 0 var(--starmeet-ink) !important;
+  border-radius: 14px !important;
+}
+
+[class*="lonelyMeeting"] *,
+.lonely-meeting-container * {
+  color: var(--starmeet-ink) !important;
+}
+
+/* ============================================================================
+ * 8. Notifications / Toasts & Video Stage Tiles
+ * ============================================================================ */
+[class*="notification"]:not([class*="notificationsContainer"]):not([class*="notificationContainer"]),
+[role="alert"],
+[role="status"] {
+  background-color: var(--starmeet-card) !important;
+  color: var(--starmeet-ink) !important;
+  border: 3px solid var(--starmeet-ink) !important;
+  border-radius: 12px !important;
+  box-shadow: 5px 5px 0 0 var(--starmeet-ink) !important;
+}
+
+[class*="notification"] *,
+[role="alert"] *,
+[role="status"] * {
+  color: var(--starmeet-ink) !important;
+}
+
 .videocontainer {
   border: 2px solid var(--starmeet-ink) !important;
   border-radius: 10px !important;
 }
+
 .videocontainer.active-speaker {
   border: 3px solid var(--starmeet-yellow) !important;
   box-shadow: 0 0 0 2px var(--starmeet-ink) !important;
 }
-#sideToolbarContainer,
-.participants_pane,
-.atlaskit-portal [role="dialog"] {
+
+#toggleFilmstripButton,
+[class*="toggleFilmstripButton"] {
+  background-color: var(--starmeet-canvas) !important;
   border: 2px solid var(--starmeet-ink) !important;
-  box-shadow: 4px 4px 0 0 var(--starmeet-ink) !important;
+  color: var(--starmeet-ink) !important;
 }
+
+#toggleFilmstripButton svg,
+[class*="toggleFilmstripButton"] svg {
+  fill: var(--starmeet-ink) !important;
+}
+
 .watermark.leftwatermark {
   background-image: url('../images/watermark.png') !important;
   background-size: contain !important;
@@ -561,8 +1090,145 @@ button[class*="primary"] {
   background-position: left center !important;
   width: 140px !important;
   height: 46px !important;
+  top: 20px !important;
+  left: 24px !important;
 }
-EOF
+
+/* ============================================================================
+ * 9. High-Contrast Exceptions (Placed LAST so they always win specificity)
+ *    - Tooltips, Hangup/Danger Buttons, Avatars, Badges & Video Nameplates
+ * ============================================================================ */
+[role="tooltip"],
+[class$="-tooltip"],
+[class*="-tooltip "],
+[class*="tooltipContent"],
+.jitsi-tooltip {
+  background-color: var(--starmeet-ink) !important;
+  color: var(--starmeet-yellow) !important;
+  border: 2px solid var(--starmeet-yellow) !important;
+  border-radius: 8px !important;
+  box-shadow: 3px 3px 0 0 var(--starmeet-ink) !important;
+  font-weight: 800 !important;
+  padding: 5px 10px !important;
+  opacity: 1 !important;
+}
+
+[role="tooltip"] *,
+[class$="-tooltip"] *,
+[class*="-tooltip "] *,
+[class*="tooltipContent"] *,
+.jitsi-tooltip * {
+  color: var(--starmeet-yellow) !important;
+}
+
+.toolbox-button .hangup-button,
+.toolbox-button .hangup-button .toolbox-icon,
+.hangup-button,
+.hangup-button .toolbox-icon,
+.hangup-menu-button .toolbox-icon,
+[class*="hangup"] .toolbox-icon,
+.toolbox-icon.hangup-button,
+button[class*="destructive"],
+button[class*="danger"] {
+  background-color: var(--starmeet-coral) !important;
+  border: 2px solid var(--starmeet-ink) !important;
+  box-shadow: 2px 2px 0 0 var(--starmeet-ink) !important;
+  color: #FFFFFF !important;
+}
+
+.toolbox-button .hangup-button:hover,
+.hangup-button:hover,
+.hangup-menu-button .toolbox-icon:hover,
+[class*="hangup"] .toolbox-icon:hover,
+button[class*="destructive"]:hover,
+button[class*="danger"]:hover {
+  background-color: #DC2626 !important;
+  transform: translate(-1px, -1px) !important;
+}
+
+.toolbox-button .hangup-button *,
+.hangup-button *,
+.hangup-menu-button .toolbox-icon *,
+[class*="hangup"] .toolbox-icon *,
+.toolbox-icon.hangup-button *,
+button[class*="destructive"] *,
+button[class*="danger"] * {
+  color: #FFFFFF !important;
+}
+
+.toolbox-button .hangup-button svg,
+.toolbox-button .hangup-button svg path,
+.hangup-button svg,
+.hangup-button svg path,
+.hangup-menu-button .toolbox-icon svg,
+.hangup-menu-button .toolbox-icon svg path,
+[class*="hangup"] .toolbox-icon svg,
+[class*="hangup"] .toolbox-icon svg path,
+.toolbox-icon.hangup-button svg,
+.toolbox-icon.hangup-button svg path,
+button[class*="destructive"] svg,
+button[class*="danger"] svg {
+  fill: #FFFFFF !important;
+  color: #FFFFFF !important;
+}
+
+[class*="avatar"],
+[class*="Avatar"] {
+  border: 2px solid var(--starmeet-ink) !important;
+}
+
+[class*="avatar"] text,
+[class*="avatar"] span,
+[class*="Avatar"] text,
+[class*="Avatar"] span,
+[class*="avatar"] svg,
+[class*="avatar"] svg path,
+[class*="Avatar"] svg,
+[class*="Avatar"] svg path {
+  color: #FFFFFF !important;
+  fill: #FFFFFF !important;
+}
+
+.badge-round,
+.toolbox-button [class*="badge"],
+[class*="badgeRound"] {
+  background-color: var(--starmeet-ink) !important;
+  color: var(--starmeet-yellow) !important;
+  border: 2px solid var(--starmeet-yellow) !important;
+  font-weight: 900 !important;
+}
+
+.badge-round *,
+.toolbox-button [class*="badge"] *,
+[class*="badgeRound"] * {
+  color: var(--starmeet-yellow) !important;
+}
+
+.videocontainer .displayname,
+.videocontainer [class*="displayName"],
+[class*="displayNameBadge"] {
+  background-color: var(--starmeet-ink) !important;
+  color: var(--starmeet-yellow) !important;
+  border: 2px solid var(--starmeet-yellow) !important;
+  border-radius: 8px !important;
+  font-weight: 800 !important;
+  padding: 2px 8px !important;
+}
+
+.videocontainer .displayname *,
+.videocontainer [class*="displayName"] *,
+[class*="displayNameBadge"] * {
+  color: var(--starmeet-yellow) !important;
+}
+
+input:focus-visible,
+button:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--starmeet-primary) !important;
+  outline-offset: 2px !important;
+}
+STARMEET_CUSTOM_CSS
 
   cat > "${INSTALL_DIR}/branding/title.html" <<EOF
 <title>${APP_NAME}</title>
@@ -579,11 +1245,16 @@ EOF
 <link rel="icon" type="image/x-icon" href="favicon.ico" />
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
-<link rel="stylesheet" href="css/custom.css" />
+<link rel="stylesheet" href="css/custom.css?v=nb4" />
+<script>window.__STARMEET_BRAND__ = { name: '${safe_app_js}', sub: '${safe_sub_js}' };</script>
+EOF
+  cat >> "${INSTALL_DIR}/branding/head.html" <<'STARMEET_HEAD_JS'
 <script>
   (function () {
-    var brandName = '${safe_app_js}';
-    var brandSub = '${safe_sub_js}';
+    var brand = window.__STARMEET_BRAND__ || { name: 'StarMeet', sub: '' };
+    var brandName = brand.name || 'StarMeet';
+    var brandSub = brand.sub || '';
+
     function applyBrand() {
       if (document.title !== brandName) document.title = brandName;
       var h1 = document.querySelector('.welcome .header-text-title, .welcome-page .header-text-title');
@@ -591,11 +1262,233 @@ EOF
       var sub = document.querySelector('.welcome .header-text-subtitle, .welcome-page .header-text-subtitle');
       if (sub && brandSub && sub.textContent !== brandSub) sub.textContent = brandSub;
     }
-    window.addEventListener('DOMContentLoaded', applyBrand);
-    new MutationObserver(applyBrand).observe(document.documentElement, { childList: true, subtree: true });
+
+    // ------------------------------------------------------------------------
+    // StarMeet Conference Timer Fix (Starts cleanly from 00:00, clock-skew safe)
+    // ------------------------------------------------------------------------
+    var serverSkewSec = 0;
+    var skewMeasured = false;
+    var activeRawEl = null;
+    var activeLiveEl = null;
+    var activeRoomPath = null;
+    var timerStartMs = 0;
+    var baseOffsetSec = 0;
+    var syncedRemote = false;
+    var TIMER_RE = /^-?[0-9\u06F0-\u06F9\u0660-\u0669]{1,2}:[0-9\u06F0-\u06F9\u0660-\u0669]{2}(?::[0-9\u06F0-\u06F9\u0660-\u0669]{2})?$/;
+
+    function toAsciiDigits(str) {
+      return String(str || '')
+        .replace(/[\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) - 0x06F0); })
+        .replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); });
+    }
+
+    function parseTimerSeconds(text) {
+      var clean = toAsciiDigits(text).trim();
+      if (!clean) return NaN;
+      var neg = false;
+      if (clean.charAt(0) === '-') {
+        neg = true;
+        clean = clean.slice(1);
+      }
+      var parts = clean.split(':');
+      if (parts.length !== 2 && parts.length !== 3) return NaN;
+      var nums = [];
+      for (var i = 0; i < parts.length; i++) {
+        var n = parseInt(parts[i], 10);
+        if (isNaN(n)) return NaN;
+        nums.push(n);
+      }
+      var total = parts.length === 3
+        ? (nums[0] * 3600 + nums[1] * 60 + nums[2])
+        : (nums[0] * 60 + nums[1]);
+      return neg ? -total : total;
+    }
+
+    function pad2(n) {
+      return n < 10 ? '0' + n : String(n);
+    }
+
+    function formatDuration(sec) {
+      var s = Math.max(0, Math.floor(sec));
+      var h = Math.floor(s / 3600);
+      var m = Math.floor((s % 3600) / 60);
+      var r = s % 60;
+      if (h > 0) return pad2(h) + ':' + pad2(m) + ':' + pad2(r);
+      return pad2(m) + ':' + pad2(r);
+    }
+
+    function getRemoteParticipantCount() {
+      try {
+        if (window.APP && window.APP.store && typeof window.APP.store.getState === 'function') {
+          var st = window.APP.store.getState();
+          var p = st && st['features/base/participants'];
+          if (p && p.remote && typeof p.remote.size === 'number') {
+            return p.remote.size;
+          }
+        }
+        if (window.APP && window.APP.conference && typeof window.APP.conference.listMembers === 'function') {
+          return window.APP.conference.listMembers().length;
+        }
+      } catch (_e) {}
+      var badge = document.querySelector('.participants-count, [class*="participantsCount"]');
+      if (badge && badge.textContent) {
+        var cnt = parseInt(toAsciiDigits(badge.textContent).replace(/[^0-9]/g, ''), 10);
+        if (!isNaN(cnt)) return Math.max(0, cnt - 1);
+      }
+      return 0;
+    }
+
+    function measureServerSkew() {
+      if (skewMeasured || typeof window.fetch !== 'function') return;
+      skewMeasured = true;
+      try {
+        var t0 = Date.now();
+        window.fetch(window.location.href, { method: 'HEAD', cache: 'no-store' })
+          .then(function (res) {
+            var dateHeader = res.headers && res.headers.get('date');
+            if (!dateHeader) return;
+            var serverMs = Date.parse(dateHeader);
+            if (!isNaN(serverMs)) {
+              var t1 = Date.now();
+              var clientMidMs = Math.round((t0 + t1) / 2);
+              serverSkewSec = Math.round((serverMs - clientMidMs) / 1000);
+            }
+          })
+          .catch(function () {});
+      } catch (_e) {}
+    }
+
+    function findRawTimerEl() {
+      var direct = document.querySelectorAll(
+        '.subject [class*="timer"], .subject-info-container [class*="timer"], [class*="subject"] [class*="timer"], .conference-timer, [class*="conferenceTimer"]'
+      );
+      for (var i = 0; i < direct.length; i++) {
+        var el = direct[i];
+        if (el.classList && el.classList.contains('starmeet-live-timer')) continue;
+        if (el.children.length === 0 && TIMER_RE.test((el.textContent || '').trim())) {
+          return el;
+        }
+      }
+      var subjectNodes = document.querySelectorAll('.subject span, .subject-info-container span, [class*="subject"] span');
+      for (var j = 0; j < subjectNodes.length; j++) {
+        var node = subjectNodes[j];
+        if (node.classList && node.classList.contains('starmeet-live-timer')) continue;
+        if (node.children.length === 0 && TIMER_RE.test((node.textContent || '').trim())) {
+          return node;
+        }
+      }
+      return null;
+    }
+
+    var roomSessions = {};
+
+    function isOutsideMeeting() {
+      return Boolean(
+        document.querySelector('body.welcome-page, .welcome .header, .premeeting-screen, [class*="prejoin"]')
+      );
+    }
+
+    function detachTimerDom() {
+      if (activeLiveEl && activeLiveEl.parentNode) {
+        activeLiveEl.parentNode.removeChild(activeLiveEl);
+      }
+      activeRawEl = null;
+      activeLiveEl = null;
+    }
+
+    function syncConferenceTimer() {
+      var currentPath = window.location.pathname || '/';
+      if (isOutsideMeeting()) {
+        delete roomSessions[currentPath];
+        if (activeRoomPath) delete roomSessions[activeRoomPath];
+        detachTimerDom();
+        activeRoomPath = null;
+        return;
+      }
+      if (activeRoomPath && activeRoomPath !== currentPath) {
+        delete roomSessions[activeRoomPath];
+        detachTimerDom();
+        activeRoomPath = null;
+      }
+      if (activeRawEl && !document.contains(activeRawEl)) {
+        // Subject header temporarily unmounted (e.g. idle toolbar hide) — preserve session!
+        detachTimerDom();
+      }
+      if (!activeRawEl) {
+        var found = findRawTimerEl();
+        if (!found) return;
+        activeRawEl = found;
+        activeRoomPath = currentPath;
+        activeRawEl.setAttribute('data-starmeet-raw-timer', '1');
+
+        var sess = roomSessions[currentPath];
+        if (!sess) {
+          sess = { startMs: Date.now(), baseOffsetSec: 0, syncedRemote: false };
+          var remoteCount = getRemoteParticipantCount();
+          var rawSec = parseTimerSeconds(activeRawEl.textContent);
+          if (remoteCount > 0 && !isNaN(rawSec)) {
+            var corrected = rawSec + serverSkewSec;
+            if (corrected > 20 && corrected < 21600) {
+              sess.baseOffsetSec = corrected;
+              sess.syncedRemote = true;
+            }
+          }
+          roomSessions[currentPath] = sess;
+        }
+        timerStartMs = sess.startMs;
+        baseOffsetSec = sess.baseOffsetSec;
+        syncedRemote = sess.syncedRemote;
+
+        var existingLive = activeRawEl.parentNode && activeRawEl.parentNode.querySelector('.starmeet-live-timer');
+        if (existingLive) {
+          activeLiveEl = existingLive;
+        } else {
+          activeLiveEl = document.createElement('span');
+          activeLiveEl.className = 'starmeet-live-timer';
+          activeLiveEl.setAttribute('dir', 'ltr');
+          if (activeRawEl.parentNode) {
+            activeRawEl.parentNode.insertBefore(activeLiveEl, activeRawEl.nextSibling);
+          }
+        }
+      }
+
+      if (activeRawEl && activeLiveEl) {
+        var activeSess = roomSessions[currentPath] || { startMs: timerStartMs, baseOffsetSec: baseOffsetSec, syncedRemote: syncedRemote };
+        var elapsedLocal = Math.floor((Date.now() - activeSess.startMs) / 1000);
+        if (!activeSess.syncedRemote && elapsedLocal <= 6) {
+          var rc = getRemoteParticipantCount();
+          if (rc > 0) {
+            var rSec = parseTimerSeconds(activeRawEl.textContent);
+            if (!isNaN(rSec)) {
+              var corr = rSec + serverSkewSec;
+              if (corr > 20 && corr < 21600) {
+                activeSess.baseOffsetSec = corr;
+                activeSess.startMs = Date.now();
+                activeSess.syncedRemote = true;
+                elapsedLocal = 0;
+              }
+            }
+          }
+        }
+        var nextText = formatDuration(activeSess.baseOffsetSec + elapsedLocal);
+        if (activeLiveEl.textContent !== nextText) {
+          activeLiveEl.textContent = nextText;
+        }
+      }
+    }
+
+    function runAll() {
+      applyBrand();
+      syncConferenceTimer();
+    }
+
+    measureServerSkew();
+    window.addEventListener('DOMContentLoaded', runAll);
+    setInterval(syncConferenceTimer, 500);
+    new MutationObserver(runAll).observe(document.documentElement, { childList: true, subtree: true });
   })();
 </script>
-EOF
+STARMEET_HEAD_JS
 
   cat > "${INSTALL_DIR}/branding/admin.html" <<EOF
 <!doctype html>

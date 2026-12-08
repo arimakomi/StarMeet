@@ -37,6 +37,7 @@ config.lobby = {
   autoKnock: true,
   enableChat: true,
 };
+config.hideConferenceTimer = false;
 config.analytics = {
   disabled: true,
 };

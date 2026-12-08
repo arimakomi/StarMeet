@@ -599,8 +599,56 @@ test('subpath Jitsi /libs asset fix (Portal internal bridge + Nginx regex) and d
   assert.ok(guide.history.some((l) => l.text.includes('Caddyfile')));
 });
 
+test('full Jitsi Meet Neo-Brutalism theme covers menus/dialogs/tooltips/sidebars/contrast and fixes conference timer from 00:00', () => {
+  const files = generateRepositoryFiles(DEFAULT_CONFIG);
+  const byPath = new Map(files.map((f) => [f.path, f]));
 
+  const customCss = byPath.get('branding/custom.css')!.content;
+  const importIdx = customCss.indexOf('@import url(');
+  const rootIdx = customCss.indexOf(':root {');
+  assert.ok(importIdx >= 0 && importIdx < rootIdx, '@import must appear before :root in custom.css');
 
+  for (const selector of [
+    '[role="menu"]',
+    '[class*="contextMenu"]',
+    '[role="menuitem"]',
+    '[role="dialog"]',
+    '[aria-modal="true"]',
+    '#sideToolbarContainer',
+    '.participants_pane',
+    '[role="tooltip"]',
+    '[class$="-tooltip"]',
+    '.hangup-button svg',
+    '.starmeet-live-timer',
+    '[data-starmeet-raw-timer="1"]',
+    '.videocontainer .displayname',
+  ]) {
+    assert.ok(customCss.includes(selector), `custom.css missing selector: ${selector}`);
+  }
 
+  const headHtml = byPath.get('branding/head.html')!.content;
+  assert.ok(headHtml.includes('css/custom.css?v=nb4'));
+  assert.ok(headHtml.includes('window.__STARMEET_BRAND__'));
+  assert.ok(headHtml.includes('measureServerSkew'));
+  assert.ok(headHtml.includes('starmeet-live-timer'));
+  assert.ok(headHtml.includes('roomSessions'));
 
+  // Validate every inline <script> in branding/head.html compiles cleanly as JS
+  const scripts = [...headHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  assert.ok(scripts.length >= 2);
+  for (const m of scripts) {
+    assert.doesNotThrow(() => new Function(m[1]), 'head.html inline script must be valid JS');
+  }
 
+  const customConfig = byPath.get('branding/custom-config.js')!.content;
+  assert.ok(customConfig.includes('config.hideConferenceTimer = false;'));
+
+  const installSh = byPath.get('install.sh')!.content;
+  const cliBin = byPath.get('bin/starmeet')!.content;
+  for (const script of [installSh, cliBin]) {
+    assert.ok(script.includes("<<'STARMEET_CUSTOM_CSS'"));
+    assert.ok(script.includes("<<'STARMEET_HEAD_JS'"));
+    assert.ok(script.includes('config.hideConferenceTimer = false;'));
+    assert.ok(script.includes('css/custom.css?v=nb4'));
+  }
+});
