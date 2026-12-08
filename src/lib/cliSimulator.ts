@@ -97,8 +97,8 @@ function buildInteractiveMenu(state: CliSimState): CliOutputLine[] {
     makeLine('info', `  [ Separate Edits ]`),
     makeLine('code', `    6) Edit Meet Name                7) Edit Welcome Subtitle`),
     makeLine('code', `    8) Edit Brand Logo (Auto-Resize) 9) Edit Primary Color`),
-    makeLine('code', `   10) Edit Theme & Language        11) Edit Domain`),
-    makeLine('code', `   12) Edit Ports (HTTP/HTTPS/UDP)  13) Edit Security (Auth & Lobby)`),
+    makeLine('code', `   10) Edit Theme & Language        11) Edit Server IP & Proxy Domain`),
+    makeLine('code', `   12) Edit All Ports (HTTP/HTTPS/UDP/Portal)  13) Edit Security (Auth & Lobby)`),
     makeLine('info', `  [ Admin Users & Maintenance ]`),
     makeLine('code', `   14) List Admin/Host Users       15) Add Admin/Host User`),
     makeLine('code', `   16) Remove Admin/Host User      17) View Live Logs`),
@@ -250,15 +250,17 @@ export function executeCliCommand(
       }
       case 11:
         lines.push(
-          makeLine('info', `[Edit Domain] Current: ${next.domain}`),
-          makeLine('code', `  Run: starmeet edit domain <domain>   (example: starmeet edit domain meet.company.ir)`),
+          makeLine('info', `[Edit Server IP & Proxy Domain] Auto-detected IP & Current: ${next.domain}`),
+          makeLine('code', `  Run: starmeet edit ip <server_ip> [proxied_domain]`),
+          makeLine('code', `  Example (IP only):  starmeet edit ip 185.120.44.10`),
+          makeLine('code', `  Example (Proxied):  starmeet edit ip 185.120.44.10 meet.starly.me`),
         );
         next.history = [...state.history, ...lines];
         return { nextState: next };
       case 12:
         lines.push(
-          makeLine('info', `[Edit Ports] Current: HTTP=${next.httpPort} | HTTPS=${next.httpsPort} | UDP=${next.jvbPort}`),
-          makeLine('code', `  Run: starmeet port <http> <https> [jvb_udp]   (example: starmeet port 8090 8450)`),
+          makeLine('info', `[Edit All Ports] Current: HTTP=${next.httpPort} | HTTPS=${next.httpsPort} | UDP=${next.jvbPort} | Portal=${next.portalPort}`),
+          makeLine('code', `  Run: starmeet port <http> <https> [jvb_udp] [portal_port]`),
         );
         next.history = [...state.history, ...lines];
         return { nextState: next };
@@ -431,22 +433,27 @@ export function executeCliCommand(
       const httpVal = Number(args[1]);
       const httpsVal = Number(args[2]);
       const jvbVal = args[3] ? Number(args[3]) : next.jvbPort;
+      const portalVal = args[4] ? Number(args[4]) : next.portalPort;
 
-      if (!isValidPort(httpVal) || !isValidPort(httpsVal) || !isValidPort(jvbVal)) {
-        lines.push(makeLine('error', `[ERR] Usage: starmeet port <http_port> <https_port> [jvb_udp_port]`));
-      } else if (httpVal === httpsVal) {
-        lines.push(makeLine('error', `[ERR] HTTP and HTTPS ports cannot be identical.`));
+      if (!isValidPort(httpVal) || !isValidPort(httpsVal) || !isValidPort(jvbVal) || !isValidPort(portalVal)) {
+        lines.push(makeLine('error', `[ERR] Usage: starmeet port <http_port> <https_port> [jvb_udp_port] [portal_port]`));
+      } else if (httpVal === httpsVal || portalVal === httpVal || portalVal === httpsVal) {
+        lines.push(makeLine('error', `[ERR] HTTP, HTTPS, and Portal TCP ports must be distinct.`));
       } else {
         next.httpPort = httpVal;
         next.httpsPort = httpsVal;
         next.jvbPort = jvbVal;
-        patchConfig = { httpPort: httpVal, httpsPort: httpsVal, jvbPort: jvbVal };
+        next.portalPort = portalVal;
+        patchConfig = args[4]
+          ? { httpPort: httpVal, httpsPort: httpsVal, jvbPort: jvbVal, portalPort: portalVal }
+          : { httpPort: httpVal, httpsPort: httpsVal, jvbPort: jvbVal };
         lines.push(
-          makeLine('info', `[starmeet] Updating .env, admin.html & UFW rules -> HTTP=${httpVal}, HTTPS=${httpsVal}, JVB=${jvbVal}/udp`),
-          makeLine('info', `[starmeet] Recreating web & jvb containers...`),
-          makeLine('success', `[OK] Ports updated!`),
-          makeLine('success', `  Meet URL:    ${getSimPublicUrl(next)}`),
-          makeLine('success', `  Admin Panel: ${getSimAdminUrl(next)}`),
+          makeLine('info', `[starmeet] Updating .env, admin.html & UFW rules -> HTTP=${httpVal}, HTTPS=${httpsVal}, JVB=${jvbVal}/udp, Portal=${portalVal}`),
+          makeLine('info', `[starmeet] Recreating web, jvb & portal containers...`),
+          makeLine('success', `[OK] All ports updated!`),
+          makeLine('success', `  Portal Panel: ${getSimPortalUrl(next)}`),
+          makeLine('success', `  Meet URL:     ${getSimPublicUrl(next)}`),
+          makeLine('success', `  Admin Panel:  ${getSimAdminUrl(next)}`),
         );
       }
       break;
@@ -536,18 +543,26 @@ export function executeCliCommand(
           break;
         }
 
-        case 'domain': {
-          const dom = args[2]?.trim();
-          if (!dom || dom.includes(' ')) {
-            lines.push(makeLine('error', `[ERR] Usage: starmeet edit domain <meet.example.com>`));
+        case 'domain':
+        case 'ip': {
+          const ipOrDom = args[2]?.trim();
+          const proxiedDom = args[3]?.trim();
+          if (!ipOrDom || ipOrDom.includes(' ')) {
+            lines.push(makeLine('error', `[ERR] Usage: starmeet edit ip <server_ip> [proxied_domain]`));
           } else {
-            next.domain = dom;
-            patchConfig = { domain: dom };
+            const effectiveHost = proxiedDom && proxiedDom !== 'none' ? proxiedDom : ipOrDom;
+            next.domain = effectiveHost;
+            patchConfig = {
+              domain: effectiveHost,
+              sslMode: proxiedDom && proxiedDom !== 'none' ? 'reverse-proxy' : 'self-signed',
+            };
             lines.push(
-              makeLine('info', `[starmeet] Updating PUBLIC_URL & JVB_ADVERTISE_IPS for ${dom}...`),
-              makeLine('success', `[OK] Domain updated!`),
-              makeLine('success', `  Meet URL:    ${getSimPublicUrl(next)}`),
-              makeLine('success', `  Admin Panel: ${getSimAdminUrl(next)}`),
+              makeLine('info', `[starmeet] Server IP set to ${ipOrDom} | Proxy: ${proxiedDom && proxiedDom !== 'none' ? proxiedDom : 'OFF (Direct IP only)'}`),
+              makeLine('info', `[starmeet] Recreating web, jvb & portal across ALL ports (Portal:${next.portalPort}, HTTPS:${next.httpsPort}, HTTP:${next.httpPort}, UDP:${next.jvbPort})...`),
+              makeLine('success', `[OK] Server IP & Proxy settings updated!`),
+              makeLine('success', `  Portal Panel: ${getSimPortalUrl(next)}`),
+              makeLine('success', `  Meet URL:     ${getSimPublicUrl(next)}`),
+              makeLine('success', `  Admin Panel:  ${getSimAdminUrl(next)}`),
             );
           }
           break;
@@ -590,8 +605,8 @@ export function executeCliCommand(
             makeLine('code', `  starmeet edit logo <URL or /path/logo.png>`),
             makeLine('code', `  starmeet edit color <#RRGGBB>`),
             makeLine('code', `  starmeet edit theme <dark|light> [fa|en]`),
-            makeLine('code', `  starmeet edit domain <domain>`),
-            makeLine('code', `  starmeet edit port <http> <https> [udp]`),
+            makeLine('code', `  starmeet edit ip <server_ip> [proxied_domain]`),
+            makeLine('code', `  starmeet edit port <http> <https> [udp] [portal]`),
             makeLine('code', `  starmeet edit security [auth|lobby]`),
           );
         }

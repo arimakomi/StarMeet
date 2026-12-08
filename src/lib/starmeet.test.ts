@@ -420,5 +420,47 @@ test('IP-first Jitsi connection fixes, Neo-Brutalism Jitsi theme, HttpOnly cooki
   assert.equal(portalHtml.includes('اولین حساب ثبت‌نام‌شده'), false);
 });
 
+test('installer, CLI, portal, and simulator support IP auto-detection, proxy y/n prompt, conditional domain, and all 4 ports', () => {
+  const files = generateRepositoryFiles(DEFAULT_CONFIG);
+  const byPath = new Map(files.map((f) => [f.path, f]));
+
+  const installSh = byPath.get('install.sh')!.content;
+  assert.ok(installSh.includes('detect_server_ip()'));
+  assert.ok(installSh.includes('USE_PROXY_YN'));
+  assert.ok(installSh.includes('PORTAL_PORT'));
+  assert.equal(installSh.includes('${PUBLIC_DOMAIN}'), false, 'install.sh must not have unbound ${PUBLIC_DOMAIN}');
+
+  const cliBin = byPath.get('bin/starmeet')!.content;
+  assert.ok(cliBin.includes('detect_server_ip()'));
+  assert.ok(cliBin.includes('domain|ip)'));
+  assert.ok(cliBin.includes('new_portal'));
+  assert.ok(cliBin.includes('compose up -d --force-recreate web jvb portal'));
+
+  const compose = byPath.get('docker-compose.yml')!.content;
+  assert.ok(compose.includes('STARMEET_SSL_MODE=${STARMEET_SSL_MODE:-self-signed}'));
+
+  const serverJs = byPath.get('portal/server.js')!.content;
+  assert.ok(serverJs.includes('portalPort: PORT'));
+  assert.ok(serverJs.includes('sslMode: SSL_MODE'));
+
+  const portalHtml = byPath.get('portal/public/index.html')!.content;
+  assert.ok(portalHtml.includes('isProxiedHost'));
+
+  // CLI simulator: 4-port update & edit ip (direct IP vs proxied domain)
+  let cli = createInitialCliState(DEFAULT_CONFIG);
+  const port4 = executeCliCommand(cli, 'starmeet port 9080 9443 10100 3090', DEFAULT_CONFIG);
+  assert.equal(port4.nextState.portalPort, 3090);
+  assert.deepEqual(port4.patchConfig, { httpPort: 9080, httpsPort: 9443, jvbPort: 10100, portalPort: 3090 });
+
+  const ipOnly = executeCliCommand(port4.nextState, 'starmeet edit ip 185.120.44.10', DEFAULT_CONFIG);
+  assert.equal(ipOnly.nextState.domain, '185.120.44.10');
+  assert.deepEqual(ipOnly.patchConfig, { domain: '185.120.44.10', sslMode: 'self-signed' });
+
+  const proxied = executeCliCommand(ipOnly.nextState, 'starmeet edit ip 185.120.44.10 meet.starly.me', DEFAULT_CONFIG);
+  assert.equal(proxied.nextState.domain, 'meet.starly.me');
+  assert.deepEqual(proxied.patchConfig, { domain: 'meet.starly.me', sslMode: 'reverse-proxy' });
+});
+
+
 
 

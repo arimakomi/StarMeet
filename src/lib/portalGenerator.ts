@@ -73,6 +73,7 @@ const HTTP_PORT = Number(process.env.HTTP_PORT || ${config.httpPort || 8080});
 const HTTPS_PORT = Number(process.env.HTTPS_PORT || ${config.httpsPort || 8443});
 const SERVER_IP = String(process.env.SERVER_IP || '').trim();
 const REDIRECT_DOMAIN = String(process.env.STARMEET_REDIRECT_DOMAIN || '').trim();
+const SSL_MODE = String(process.env.STARMEET_SSL_MODE || 'self-signed').trim();
 const DB_PATH = path.resolve(process.env.STARMEET_DB_PATH || '/data/starmeet.db');
 const DEFAULT_APP_NAME = process.env.STARMEET_APP_NAME || '${appName}';
 const DEFAULT_SUBTITLE = process.env.STARMEET_SUBTITLE || '${subtitle}';
@@ -381,8 +382,10 @@ const server = http.createServer(async (req, res) => {
         meetUrl: settings.meet_url || DEFAULT_MEET_URL,
         httpPort: HTTP_PORT,
         httpsPort: HTTPS_PORT,
+        portalPort: PORT,
         serverIp: SERVER_IP,
         redirectDomain: REDIRECT_DOMAIN,
+        sslMode: SSL_MODE,
         allowSignup: settings.allow_signup !== '0',
         stats: { users: Number(userCount), rooms: Number(roomCount) },
       });
@@ -1154,6 +1157,7 @@ export function generatePortalIndexHtml(config: StarMeetConfig): string {
         httpsPort: ${config.httpsPort || 8443},
         serverIp: '',
         redirectDomain: '',
+        sslMode: 'self-signed',
       };
 
       const $ = (id) => document.getElementById(id);
@@ -1161,7 +1165,14 @@ export function generatePortalIndexHtml(config: StarMeetConfig): string {
       function getDynamicMeetBaseUrl() {
         const host = window.location.hostname || bootstrap.serverIp || '127.0.0.1';
         const httpsPort = Number(bootstrap.httpsPort || 8443);
-        return httpsPort === 443 ? 'https://' + host : 'https://' + host + ':' + httpsPort;
+        const proxiedDomain = String(bootstrap.redirectDomain || '').trim().toLowerCase();
+        const isProxiedHost =
+          (proxiedDomain && host.toLowerCase() === proxiedDomain) ||
+          (bootstrap.sslMode === 'reverse-proxy' && !window.location.port);
+        if (isProxiedHost || httpsPort === 443) {
+          return 'https://' + host;
+        }
+        return 'https://' + host + ':' + httpsPort;
       }
 
       function sanitizeClientSlug(raw) {

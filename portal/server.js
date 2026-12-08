@@ -19,6 +19,7 @@ const HTTP_PORT = Number(process.env.HTTP_PORT || 8080);
 const HTTPS_PORT = Number(process.env.HTTPS_PORT || 8443);
 const SERVER_IP = String(process.env.SERVER_IP || '').trim();
 const REDIRECT_DOMAIN = String(process.env.STARMEET_REDIRECT_DOMAIN || '').trim();
+const SSL_MODE = String(process.env.STARMEET_SSL_MODE || 'self-signed').trim();
 const DB_PATH = path.resolve(process.env.STARMEET_DB_PATH || '/data/starmeet.db');
 const DEFAULT_APP_NAME = process.env.STARMEET_APP_NAME || 'StarMeet';
 const DEFAULT_SUBTITLE = process.env.STARMEET_SUBTITLE || 'پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا';
@@ -327,8 +328,10 @@ const server = http.createServer(async (req, res) => {
         meetUrl: settings.meet_url || DEFAULT_MEET_URL,
         httpPort: HTTP_PORT,
         httpsPort: HTTPS_PORT,
+        portalPort: PORT,
         serverIp: SERVER_IP,
         redirectDomain: REDIRECT_DOMAIN,
+        sslMode: SSL_MODE,
         allowSignup: settings.allow_signup !== '0',
         stats: { users: Number(userCount), rooms: Number(roomCount) },
       });

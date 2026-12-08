@@ -153,6 +153,7 @@ services:
       - HTTPS_PORT=${HTTPS_PORT:-8443}
       - SERVER_IP=${SERVER_IP:-${DOCKER_HOST_ADDRESS:-}}
       - STARMEET_REDIRECT_DOMAIN=${STARMEET_REDIRECT_DOMAIN:-}
+      - STARMEET_SSL_MODE=${STARMEET_SSL_MODE:-self-signed}
       - STARMEET_DB_PATH=/data/starmeet.db
       - STARMEET_APP_NAME=${STARMEET_APP_NAME:-StarMeet}
       - STARMEET_SUBTITLE=${STARMEET_SUBTITLE:-پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا}

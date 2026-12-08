@@ -147,22 +147,47 @@ collect_configuration() {
     esac
   done
 
-  DETECTED_IP="$(curl -fsS --max-time 4 https://api.ipify.org 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}' || echo '127.0.0.1')"
-  [[ -z "${DETECTED_IP}" ]] && DETECTED_IP="127.0.0.1"
+  detect_server_ip() {
+    local ip=""
+    ip="$(curl -fsS --max-time 4 https://api.ipify.org 2>/dev/null || curl -fsS --max-time 4 https://ifconfig.me/ip 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}' || true)"
+    ip="$(printf '%s' "${ip}" | tr -d '[:space:]')"
+    if [[ ! "${ip}" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+      ip="127.0.0.1"
+    fi
+    printf '%s' "${ip}"
+  }
+
+  DETECTED_IP="$(detect_server_ip)"
+  info "Auto-detected Server Public IP: ${DETECTED_IP}"
 
   prompt_value "5) Theme Mode [dark/light]" "${DEFAULT_THEME_MODE}" THEME_MODE
   prompt_value "6) Default UI Language [fa/en]" "${DEFAULT_LANG}" DEFAULT_LANG_VAL
-  prompt_value "7) Server Public IP (آی‌پی سرور — اجرای مستقیم همه سرویس‌ها روی آی‌پی)" "${DETECTED_IP}" SERVER_IP
-  prompt_value "8) Optional Domain for Redirect / Proxy (دامنه اختیاری صرفاً برای ریدایرکت — برای فقط آی‌پی Enter بزنید)" "" REDIRECT_DOMAIN
+  prompt_value "7) Server Public IP (آی‌پی سرور — تشخیص خودکار؛ برای تایید Enter بزنید)" "${DETECTED_IP}" SERVER_IP
+
+  prompt_value "8) Do you want to reverse-proxy StarMeet behind a domain? [y/n] (می‌خواهید روی دامنه پروکسی کنید؟ y=بله / n=خیر، فقط آی‌پی)" "n" USE_PROXY_YN
+  REDIRECT_DOMAIN=""
+  if [[ "${USE_PROXY_YN,,}" == "y" || "${USE_PROXY_YN,,}" == "yes" ]]; then
+    while true; do
+      prompt_value "9) Proxied Domain (دامنه‌ای که به این سرور پروکسی شده، مثلاً meet.starly.me)" "" REDIRECT_DOMAIN
+      REDIRECT_DOMAIN="${REDIRECT_DOMAIN#https://}"
+      REDIRECT_DOMAIN="${REDIRECT_DOMAIN#http://}"
+      REDIRECT_DOMAIN="${REDIRECT_DOMAIN%%/}"
+      [[ -n "${REDIRECT_DOMAIN}" ]] && break
+      warn "Proxied domain cannot be empty when proxy mode is enabled."
+    done
+    SSL_MODE="reverse-proxy"
+  else
+    SSL_MODE="self-signed"
+  fi
 
   while true; do
-    prompt_value "9) Custom HTTP Port (پورت HTTP)" "${DEFAULT_HTTP_PORT}" HTTP_PORT
+    prompt_value "10) Custom HTTP Port (پورت HTTP)" "${DEFAULT_HTTP_PORT}" HTTP_PORT
     validate_port "${HTTP_PORT}" && break
     warn "Invalid port number (1-65535)."
   done
 
   while true; do
-    prompt_value "10) Custom HTTPS Port (پورت HTTPS)" "${DEFAULT_HTTPS_PORT}" HTTPS_PORT
+    prompt_value "11) Custom HTTPS Port (پورت HTTPS)" "${DEFAULT_HTTPS_PORT}" HTTPS_PORT
     if validate_port "${HTTPS_PORT}" && [[ "${HTTPS_PORT}" != "${HTTP_PORT}" ]]; then
       break
     fi
@@ -170,26 +195,31 @@ collect_configuration() {
   done
 
   while true; do
-    prompt_value "11) JVB Media UDP Port (پورت مدیا UDP)" "${DEFAULT_JVB_PORT}" JVB_PORT
-    PORTAL_PORT="${DEFAULT_PORTAL_PORT}"
+    prompt_value "12) JVB Media UDP Port (پورت مدیا UDP)" "${DEFAULT_JVB_PORT}" JVB_PORT
     validate_port "${JVB_PORT}" && break
     warn "Invalid UDP port."
   done
 
-  prompt_value "12) Require separate Prosody host login inside Jitsi? [y/n] (recommended: n when using StarMeet Portal)" "n" ENABLE_AUTH_YN
-  prompt_value "13) Enable Waiting Room Lobby? [y/n]" "${DEFAULT_LOBBY}" ENABLE_LOBBY_YN
+  while true; do
+    prompt_value "13) Portal Panel Port (پورت پنل و صفحه اصلی)" "${DEFAULT_PORTAL_PORT}" PORTAL_PORT
+    if validate_port "${PORTAL_PORT}" && [[ "${PORTAL_PORT}" != "${HTTP_PORT}" && "${PORTAL_PORT}" != "${HTTPS_PORT}" ]]; then
+      break
+    fi
+    warn "Invalid Portal port or duplicates HTTP/HTTPS port."
+  done
+
+  prompt_value "14) Require separate Prosody host login inside Jitsi? [y/n] (recommended: n when using StarMeet Portal)" "n" ENABLE_AUTH_YN
+  prompt_value "15) Enable Waiting Room Lobby? [y/n]" "${DEFAULT_LOBBY}" ENABLE_LOBBY_YN
   if [[ -n "${REDIRECT_DOMAIN}" ]]; then
-    prompt_value "14) SSL Mode for Domain [self-signed/letsencrypt/reverse-proxy]" "${DEFAULT_SSL_MODE}" SSL_MODE
-  else
-    SSL_MODE="self-signed"
+    prompt_value "16) SSL Mode for Proxied Domain [reverse-proxy/letsencrypt/self-signed]" "reverse-proxy" SSL_MODE
   fi
   if [[ "${SSL_MODE}" == "letsencrypt" && -n "${REDIRECT_DOMAIN}" ]]; then
-    prompt_value "15) Admin Email for Let's Encrypt" "${DEFAULT_ADMIN_EMAIL}" ADMIN_EMAIL
+    prompt_value "17) Admin Email for Let's Encrypt" "${DEFAULT_ADMIN_EMAIL}" ADMIN_EMAIL
   else
     ADMIN_EMAIL="${DEFAULT_ADMIN_EMAIL}"
   fi
-  prompt_value "16) Configure UFW Firewall automatically? [y/n]" "${DEFAULT_UFW}" ENABLE_UFW_YN
-  prompt_value "17) Enable daily scheduled backup? [y/n]" "${DEFAULT_BACKUP}" ENABLE_BACKUP_YN
+  prompt_value "18) Configure UFW Firewall automatically for ALL ports? [y/n]" "${DEFAULT_UFW}" ENABLE_UFW_YN
+  prompt_value "19) Enable daily scheduled backup? [y/n]" "${DEFAULT_BACKUP}" ENABLE_BACKUP_YN
 }
 
 generate_secrets_and_env() {
@@ -213,11 +243,16 @@ generate_secrets_and_env() {
   local enable_le="0"
   [[ "${SSL_MODE}" == "letsencrypt" && -n "${REDIRECT_DOMAIN}" ]] && enable_le="1"
 
-  # Run everything directly on SERVER_IP; REDIRECT_DOMAIN is optional for Nginx redirect/proxy
-  local primary_host="${SERVER_IP}"
-  local public_url="https://${primary_host}:${HTTPS_PORT}"
-  if [[ "${HTTPS_PORT}" == "443" ]]; then
-    public_url="https://${primary_host}"
+  # Run all services on SERVER_IP; if proxied behind REDIRECT_DOMAIN, expose clean HTTPS domain URL
+  local public_url="https://${SERVER_IP}:${HTTPS_PORT}"
+  if [[ -n "${REDIRECT_DOMAIN}" ]]; then
+    if [[ "${SSL_MODE}" == "reverse-proxy" || "${HTTPS_PORT}" == "443" ]]; then
+      public_url="https://${REDIRECT_DOMAIN}"
+    else
+      public_url="https://${REDIRECT_DOMAIN}:${HTTPS_PORT}"
+    fi
+  elif [[ "${HTTPS_PORT}" == "443" ]]; then
+    public_url="https://${SERVER_IP}"
   fi
 
   mkdir -p "${INSTALL_DIR}/config"/{web,transcripts,prosody/config,prosody/prosody-plugins-custom,jicofo,jvb,jibri}
@@ -275,9 +310,15 @@ apply_branding_and_logo() {
     "${PRIMARY_COLOR}" \
     "${APP_NAME}"
 
-  local public_url="https://${PUBLIC_DOMAIN}:${HTTPS_PORT}"
-  if [[ "${HTTPS_PORT}" == "443" || "${SSL_MODE}" == "reverse-proxy" ]]; then
-    public_url="https://${PUBLIC_DOMAIN}"
+  local public_url="https://${SERVER_IP}:${HTTPS_PORT}"
+  if [[ -n "${REDIRECT_DOMAIN}" ]]; then
+    if [[ "${SSL_MODE}" == "reverse-proxy" || "${HTTPS_PORT}" == "443" ]]; then
+      public_url="https://${REDIRECT_DOMAIN}"
+    else
+      public_url="https://${REDIRECT_DOMAIN}:${HTTPS_PORT}"
+    fi
+  elif [[ "${HTTPS_PORT}" == "443" ]]; then
+    public_url="https://${SERVER_IP}"
   fi
 
   local bg_color="#0F172A"
@@ -607,20 +648,30 @@ install_cli_and_start() {
     fi
   fi
 
-  local final_url="https://${PUBLIC_DOMAIN}:${HTTPS_PORT}"
-  if [[ "${HTTPS_PORT}" == "443" || "${SSL_MODE}" == "reverse-proxy" ]]; then
-    final_url="https://${PUBLIC_DOMAIN}"
+  local direct_meet_url="https://${SERVER_IP}:${HTTPS_PORT}"
+  [[ "${HTTPS_PORT}" == "443" ]] && direct_meet_url="https://${SERVER_IP}"
+  local final_url="${direct_meet_url}"
+  if [[ -n "${REDIRECT_DOMAIN}" ]]; then
+    if [[ "${SSL_MODE}" == "reverse-proxy" || "${HTTPS_PORT}" == "443" ]]; then
+      final_url="https://${REDIRECT_DOMAIN}"
+    else
+      final_url="https://${REDIRECT_DOMAIN}:${HTTPS_PORT}"
+    fi
   fi
 
   printf "\n${C_GREEN}${C_BOLD}============================================================${C_RESET}\n"
   printf "${C_GREEN}${C_BOLD}  ${APP_NAME} is now live!${C_RESET}\n"
-  printf "  Meet URL:     ${final_url}\n"
-  printf "  Portal Panel: http://${PUBLIC_DOMAIN}:${PORTAL_PORT:-${DEFAULT_PORTAL_PORT}}  (Signup, Login & Full Panel)\n"
-  printf "  Admin Panel:  ${final_url}/admin/\n"
-  printf "  Local DB:     ${INSTALL_DIR}/data/starmeet.db (SQLite)\n"
-  printf "  HTTP URL:     http://${PUBLIC_DOMAIN}:${HTTP_PORT}\n"
-  printf "  Media UDP:    ${PUBLIC_DOMAIN}:${JVB_PORT}/udp\n"
-  printf "  CLI Menu:     Run 'starmeet' anytime for full management menu\n"
+  printf "  Server IP:      ${SERVER_IP}\n"
+  if [[ -n "${REDIRECT_DOMAIN}" ]]; then
+    printf "  Proxied Domain: ${final_url}  (Reverse Proxy Active)\n"
+  fi
+  printf "  Portal Panel:   http://${SERVER_IP}:${PORTAL_PORT:-${DEFAULT_PORTAL_PORT}}  (Signup, Login & Full Panel)\n"
+  printf "  Meet HTTPS:     ${direct_meet_url}\n"
+  printf "  Admin Panel:    ${final_url}/admin/\n"
+  printf "  HTTP Port URL:  http://${SERVER_IP}:${HTTP_PORT}\n"
+  printf "  Media UDP:      ${SERVER_IP}:${JVB_PORT}/udp\n"
+  printf "  Local DB:       ${INSTALL_DIR}/data/starmeet.db (SQLite)\n"
+  printf "  CLI Menu:       Run 'starmeet' anytime for full management menu\n"
   printf "${C_GREEN}${C_BOLD}============================================================${C_RESET}\n"
 }
 

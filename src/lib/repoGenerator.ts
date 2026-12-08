@@ -279,22 +279,47 @@ collect_configuration() {
     esac
   done
 
-  DETECTED_IP="$(curl -fsS --max-time 4 https://api.ipify.org 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}' || echo '127.0.0.1')"
-  [[ -z "\${DETECTED_IP}" ]] && DETECTED_IP="127.0.0.1"
+  detect_server_ip() {
+    local ip=""
+    ip="$(curl -fsS --max-time 4 https://api.ipify.org 2>/dev/null || curl -fsS --max-time 4 https://ifconfig.me/ip 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}' || true)"
+    ip="$(printf '%s' "\${ip}" | tr -d '[:space:]')"
+    if [[ ! "\${ip}" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then
+      ip="127.0.0.1"
+    fi
+    printf '%s' "\${ip}"
+  }
+
+  DETECTED_IP="$(detect_server_ip)"
+  info "Auto-detected Server Public IP: \${DETECTED_IP}"
 
   prompt_value "5) Theme Mode [dark/light]" "\${DEFAULT_THEME_MODE}" THEME_MODE
   prompt_value "6) Default UI Language [fa/en]" "\${DEFAULT_LANG}" DEFAULT_LANG_VAL
-  prompt_value "7) Server Public IP (آی‌پی سرور — اجرای مستقیم همه سرویس‌ها روی آی‌پی)" "\${DETECTED_IP}" SERVER_IP
-  prompt_value "8) Optional Domain for Redirect / Proxy (دامنه اختیاری صرفاً برای ریدایرکت — برای فقط آی‌پی Enter بزنید)" "" REDIRECT_DOMAIN
+  prompt_value "7) Server Public IP (آی‌پی سرور — تشخیص خودکار؛ برای تایید Enter بزنید)" "\${DETECTED_IP}" SERVER_IP
+
+  prompt_value "8) Do you want to reverse-proxy StarMeet behind a domain? [y/n] (می‌خواهید روی دامنه پروکسی کنید؟ y=بله / n=خیر، فقط آی‌پی)" "n" USE_PROXY_YN
+  REDIRECT_DOMAIN=""
+  if [[ "\${USE_PROXY_YN,,}" == "y" || "\${USE_PROXY_YN,,}" == "yes" ]]; then
+    while true; do
+      prompt_value "9) Proxied Domain (دامنه‌ای که به این سرور پروکسی شده، مثلاً meet.starly.me)" "" REDIRECT_DOMAIN
+      REDIRECT_DOMAIN="\${REDIRECT_DOMAIN#https://}"
+      REDIRECT_DOMAIN="\${REDIRECT_DOMAIN#http://}"
+      REDIRECT_DOMAIN="\${REDIRECT_DOMAIN%%/}"
+      [[ -n "\${REDIRECT_DOMAIN}" ]] && break
+      warn "Proxied domain cannot be empty when proxy mode is enabled."
+    done
+    SSL_MODE="reverse-proxy"
+  else
+    SSL_MODE="self-signed"
+  fi
 
   while true; do
-    prompt_value "9) Custom HTTP Port (پورت HTTP)" "\${DEFAULT_HTTP_PORT}" HTTP_PORT
+    prompt_value "10) Custom HTTP Port (پورت HTTP)" "\${DEFAULT_HTTP_PORT}" HTTP_PORT
     validate_port "\${HTTP_PORT}" && break
     warn "Invalid port number (1-65535)."
   done
 
   while true; do
-    prompt_value "10) Custom HTTPS Port (پورت HTTPS)" "\${DEFAULT_HTTPS_PORT}" HTTPS_PORT
+    prompt_value "11) Custom HTTPS Port (پورت HTTPS)" "\${DEFAULT_HTTPS_PORT}" HTTPS_PORT
     if validate_port "\${HTTPS_PORT}" && [[ "\${HTTPS_PORT}" != "\${HTTP_PORT}" ]]; then
       break
     fi
@@ -302,26 +327,31 @@ collect_configuration() {
   done
 
   while true; do
-    prompt_value "11) JVB Media UDP Port (پورت مدیا UDP)" "\${DEFAULT_JVB_PORT}" JVB_PORT
-    PORTAL_PORT="\${DEFAULT_PORTAL_PORT}"
+    prompt_value "12) JVB Media UDP Port (پورت مدیا UDP)" "\${DEFAULT_JVB_PORT}" JVB_PORT
     validate_port "\${JVB_PORT}" && break
     warn "Invalid UDP port."
   done
 
-  prompt_value "12) Require separate Prosody host login inside Jitsi? [y/n] (recommended: n when using StarMeet Portal)" "n" ENABLE_AUTH_YN
-  prompt_value "13) Enable Waiting Room Lobby? [y/n]" "\${DEFAULT_LOBBY}" ENABLE_LOBBY_YN
+  while true; do
+    prompt_value "13) Portal Panel Port (پورت پنل و صفحه اصلی)" "\${DEFAULT_PORTAL_PORT}" PORTAL_PORT
+    if validate_port "\${PORTAL_PORT}" && [[ "\${PORTAL_PORT}" != "\${HTTP_PORT}" && "\${PORTAL_PORT}" != "\${HTTPS_PORT}" ]]; then
+      break
+    fi
+    warn "Invalid Portal port or duplicates HTTP/HTTPS port."
+  done
+
+  prompt_value "14) Require separate Prosody host login inside Jitsi? [y/n] (recommended: n when using StarMeet Portal)" "n" ENABLE_AUTH_YN
+  prompt_value "15) Enable Waiting Room Lobby? [y/n]" "\${DEFAULT_LOBBY}" ENABLE_LOBBY_YN
   if [[ -n "\${REDIRECT_DOMAIN}" ]]; then
-    prompt_value "14) SSL Mode for Domain [self-signed/letsencrypt/reverse-proxy]" "\${DEFAULT_SSL_MODE}" SSL_MODE
-  else
-    SSL_MODE="self-signed"
+    prompt_value "16) SSL Mode for Proxied Domain [reverse-proxy/letsencrypt/self-signed]" "reverse-proxy" SSL_MODE
   fi
   if [[ "\${SSL_MODE}" == "letsencrypt" && -n "\${REDIRECT_DOMAIN}" ]]; then
-    prompt_value "15) Admin Email for Let's Encrypt" "\${DEFAULT_ADMIN_EMAIL}" ADMIN_EMAIL
+    prompt_value "17) Admin Email for Let's Encrypt" "\${DEFAULT_ADMIN_EMAIL}" ADMIN_EMAIL
   else
     ADMIN_EMAIL="\${DEFAULT_ADMIN_EMAIL}"
   fi
-  prompt_value "16) Configure UFW Firewall automatically? [y/n]" "\${DEFAULT_UFW}" ENABLE_UFW_YN
-  prompt_value "17) Enable daily scheduled backup? [y/n]" "\${DEFAULT_BACKUP}" ENABLE_BACKUP_YN
+  prompt_value "18) Configure UFW Firewall automatically for ALL ports? [y/n]" "\${DEFAULT_UFW}" ENABLE_UFW_YN
+  prompt_value "19) Enable daily scheduled backup? [y/n]" "\${DEFAULT_BACKUP}" ENABLE_BACKUP_YN
 }
 
 generate_secrets_and_env() {
@@ -345,11 +375,16 @@ generate_secrets_and_env() {
   local enable_le="0"
   [[ "\${SSL_MODE}" == "letsencrypt" && -n "\${REDIRECT_DOMAIN}" ]] && enable_le="1"
 
-  # Run everything directly on SERVER_IP; REDIRECT_DOMAIN is optional for Nginx redirect/proxy
-  local primary_host="\${SERVER_IP}"
-  local public_url="https://\${primary_host}:\${HTTPS_PORT}"
-  if [[ "\${HTTPS_PORT}" == "443" ]]; then
-    public_url="https://\${primary_host}"
+  # Run all services on SERVER_IP; if proxied behind REDIRECT_DOMAIN, expose clean HTTPS domain URL
+  local public_url="https://\${SERVER_IP}:\${HTTPS_PORT}"
+  if [[ -n "\${REDIRECT_DOMAIN}" ]]; then
+    if [[ "\${SSL_MODE}" == "reverse-proxy" || "\${HTTPS_PORT}" == "443" ]]; then
+      public_url="https://\${REDIRECT_DOMAIN}"
+    else
+      public_url="https://\${REDIRECT_DOMAIN}:\${HTTPS_PORT}"
+    fi
+  elif [[ "\${HTTPS_PORT}" == "443" ]]; then
+    public_url="https://\${SERVER_IP}"
   fi
 
   mkdir -p "\${INSTALL_DIR}/config"/{web,transcripts,prosody/config,prosody/prosody-plugins-custom,jicofo,jvb,jibri}
@@ -407,9 +442,15 @@ apply_branding_and_logo() {
     "\${PRIMARY_COLOR}" \\
     "\${APP_NAME}"
 
-  local public_url="https://\${PUBLIC_DOMAIN}:\${HTTPS_PORT}"
-  if [[ "\${HTTPS_PORT}" == "443" || "\${SSL_MODE}" == "reverse-proxy" ]]; then
-    public_url="https://\${PUBLIC_DOMAIN}"
+  local public_url="https://\${SERVER_IP}:\${HTTPS_PORT}"
+  if [[ -n "\${REDIRECT_DOMAIN}" ]]; then
+    if [[ "\${SSL_MODE}" == "reverse-proxy" || "\${HTTPS_PORT}" == "443" ]]; then
+      public_url="https://\${REDIRECT_DOMAIN}"
+    else
+      public_url="https://\${REDIRECT_DOMAIN}:\${HTTPS_PORT}"
+    fi
+  elif [[ "\${HTTPS_PORT}" == "443" ]]; then
+    public_url="https://\${SERVER_IP}"
   fi
 
   local bg_color="#0F172A"
@@ -739,20 +780,30 @@ install_cli_and_start() {
     fi
   fi
 
-  local final_url="https://\${PUBLIC_DOMAIN}:\${HTTPS_PORT}"
-  if [[ "\${HTTPS_PORT}" == "443" || "\${SSL_MODE}" == "reverse-proxy" ]]; then
-    final_url="https://\${PUBLIC_DOMAIN}"
+  local direct_meet_url="https://\${SERVER_IP}:\${HTTPS_PORT}"
+  [[ "\${HTTPS_PORT}" == "443" ]] && direct_meet_url="https://\${SERVER_IP}"
+  local final_url="\${direct_meet_url}"
+  if [[ -n "\${REDIRECT_DOMAIN}" ]]; then
+    if [[ "\${SSL_MODE}" == "reverse-proxy" || "\${HTTPS_PORT}" == "443" ]]; then
+      final_url="https://\${REDIRECT_DOMAIN}"
+    else
+      final_url="https://\${REDIRECT_DOMAIN}:\${HTTPS_PORT}"
+    fi
   fi
 
   printf "\\n\${C_GREEN}\${C_BOLD}============================================================\${C_RESET}\\n"
   printf "\${C_GREEN}\${C_BOLD}  \${APP_NAME} is now live!\${C_RESET}\\n"
-  printf "  Meet URL:     \${final_url}\\n"
-  printf "  Portal Panel: http://\${PUBLIC_DOMAIN}:\${PORTAL_PORT:-\${DEFAULT_PORTAL_PORT}}  (Signup, Login & Full Panel)\\n"
-  printf "  Admin Panel:  \${final_url}/admin/\\n"
-  printf "  Local DB:     \${INSTALL_DIR}/data/starmeet.db (SQLite)\\n"
-  printf "  HTTP URL:     http://\${PUBLIC_DOMAIN}:\${HTTP_PORT}\\n"
-  printf "  Media UDP:    \${PUBLIC_DOMAIN}:\${JVB_PORT}/udp\\n"
-  printf "  CLI Menu:     Run 'starmeet' anytime for full management menu\\n"
+  printf "  Server IP:      \${SERVER_IP}\\n"
+  if [[ -n "\${REDIRECT_DOMAIN}" ]]; then
+    printf "  Proxied Domain: \${final_url}  (Reverse Proxy Active)\\n"
+  fi
+  printf "  Portal Panel:   http://\${SERVER_IP}:\${PORTAL_PORT:-\${DEFAULT_PORTAL_PORT}}  (Signup, Login & Full Panel)\\n"
+  printf "  Meet HTTPS:     \${direct_meet_url}\\n"
+  printf "  Admin Panel:    \${final_url}/admin/\\n"
+  printf "  HTTP Port URL:  http://\${SERVER_IP}:\${HTTP_PORT}\\n"
+  printf "  Media UDP:      \${SERVER_IP}:\${JVB_PORT}/udp\\n"
+  printf "  Local DB:       \${INSTALL_DIR}/data/starmeet.db (SQLite)\\n"
+  printf "  CLI Menu:       Run 'starmeet' anytime for full management menu\\n"
   printf "\${C_GREEN}\${C_BOLD}============================================================\${C_RESET}\\n"
 }
 
@@ -839,30 +890,50 @@ get_moderator_list() {
   compose exec -T prosody sh -c 'ls -1 /config/data/meet%2ejitsi/accounts/ 2>/dev/null | sed "s/\\.dat$//" | paste -sd ", " -' 2>/dev/null || echo "-"
 }
 
+detect_server_ip() {
+  local ip=""
+  ip="$(curl -fsS --max-time 4 https://api.ipify.org 2>/dev/null || curl -fsS --max-time 4 https://ifconfig.me/ip 2>/dev/null || hostname -I 2>/dev/null | awk '{print $1}' || true)"
+  ip="$(printf '%s' "\${ip}" | tr -d '[:space:]')"
+  if [[ ! "\${ip}" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then
+    ip="127.0.0.1"
+  fi
+  printf '%s' "\${ip}"
+}
+
 print_links_banner() {
   load_env
-  local state mods auth_label lobby_label admin_url http_url
+  local state mods auth_label lobby_label admin_url http_url host_ip direct_https_url
   state="$(get_service_state)"
   mods="$(get_moderator_list)"
   [[ -z "\${mods}" ]] && mods="(none — add with option 14)"
   auth_label="OFF"; [[ "\${ENABLE_AUTH:-0}" == "1" ]] && auth_label="ON"
   lobby_label="OFF"; [[ "\${ENABLE_LOBBY:-0}" == "1" ]] && lobby_label="ON"
+  host_ip="\${SERVER_IP:-\${DOCKER_HOST_ADDRESS:-127.0.0.1}}"
+  direct_https_url="https://\${host_ip}:\${HTTPS_PORT}"
+  [[ "\${HTTPS_PORT}" == "443" ]] && direct_https_url="https://\${host_ip}"
   admin_url="\${PUBLIC_URL%/}/admin/"
-  http_url="http://\${DOCKER_HOST_ADDRESS}:\${HTTP_PORT}"
+  http_url="http://\${host_ip}:\${HTTP_PORT}"
 
   printf "\\n\${C_CYAN}\${C_BOLD}================================================================\${C_RESET}\\n"
   printf "\${C_BOLD}  StarMeet Control Center — %s\${C_RESET}\\n" "\${STARMEET_APP_NAME:-StarMeet}"
   printf "\${C_CYAN}================================================================\${C_RESET}\\n"
-  printf "  Status:        \${C_GREEN}%s\${C_RESET}\\n" "\${state}"
-  printf "  Meet URL:      \${C_BOLD}%s\${C_RESET}\\n" "\${PUBLIC_URL}"
-  printf "  Portal Panel:  \${C_BOLD}http://%s:%s\${C_RESET}  (Neo-Brutalism Auth & Panel)\\n" "\${DOCKER_HOST_ADDRESS}" "\${PORTAL_PORT:-3080}"
-  printf "  Admin Panel:   \${C_BOLD}%s\${C_RESET}\\n" "\${admin_url}"
-  printf "  Local DB:      %s/data/starmeet.db (SQLite)\\n" "\${INSTALL_DIR}"
-  printf "  HTTP Link:     %s\\n" "\${http_url}"
-  printf "  Media UDP:     %s:%s/udp\\n" "\${DOCKER_HOST_ADDRESS}" "\${JVB_PORT}"
-  printf "  Brand Color:   %s | Theme: %s | Lang: %s\\n" "\${STARMEET_PRIMARY_COLOR:-#2563EB}" "\${STARMEET_THEME_MODE:-dark}" "\${STARMEET_DEFAULT_LANG:-fa}"
-  printf "  Security:      Auth=%s | Lobby=%s | Moderators: %s\\n" "\${auth_label}" "\${lobby_label}" "\${mods}"
-  printf "  Config Path:   %s\\n" "\${ENV_FILE}"
+  printf "  Status:         \${C_GREEN}%s\${C_RESET}\\n" "\${state}"
+  printf "  Server IP:      \${C_BOLD}%s\${C_RESET}\\n" "\${host_ip}"
+  if [[ -n "\${STARMEET_REDIRECT_DOMAIN:-}" ]]; then
+    printf "  Proxied Domain: \${C_BOLD}https://%s\${C_RESET}  (Mode: %s)\\n" "\${STARMEET_REDIRECT_DOMAIN}" "\${STARMEET_SSL_MODE:-reverse-proxy}"
+  else
+    printf "  Proxy Mode:     Direct IP Only (no reverse-proxy domain)\\n"
+  fi
+  printf "  Portal Panel:   \${C_BOLD}http://%s:%s\${C_RESET}  (Neo-Brutalism Auth & Panel)\\n" "\${host_ip}" "\${PORTAL_PORT:-3080}"
+  printf "  Meet URL:       \${C_BOLD}%s\${C_RESET}\\n" "\${PUBLIC_URL}"
+  printf "  Direct HTTPS:   %s\\n" "\${direct_https_url}"
+  printf "  Admin Panel:    \${C_BOLD}%s\${C_RESET}\\n" "\${admin_url}"
+  printf "  HTTP Link:      %s\\n" "\${http_url}"
+  printf "  Media UDP:      %s:%s/udp\\n" "\${host_ip}" "\${JVB_PORT}"
+  printf "  Local DB:       %s/data/starmeet.db (SQLite)\\n" "\${INSTALL_DIR}"
+  printf "  Brand Color:    %s | Theme: %s | Lang: %s\\n" "\${STARMEET_PRIMARY_COLOR:-#2563EB}" "\${STARMEET_THEME_MODE:-dark}" "\${STARMEET_DEFAULT_LANG:-fa}"
+  printf "  Security:       Auth=%s | Lobby=%s | Moderators: %s\\n" "\${auth_label}" "\${lobby_label}" "\${mods}"
+  printf "  Config Path:    %s\\n" "\${ENV_FILE}"
   printf "\${C_CYAN}================================================================\${C_RESET}\\n"
 }
 
@@ -1170,9 +1241,9 @@ Separate Edits:
   edit color [#RRGGBB]             Edit Primary Color only
   edit subtitle [text]             Edit Welcome Page Subtitle only
   edit theme [dark|light] [fa|en]  Edit Theme Mode & Default Language
-  edit domain [domain_or_ip]       Edit Server Domain or Public IP
+  edit domain|ip [ip] [proxy_dom]  Auto-detect IP, ask Proxy [y/n] & optional domain
   edit security                    Toggle Host Auth & Waiting Room Lobby
-  port <http> <https> [udp]        Change exposed HTTP, HTTPS, and JVB UDP ports
+  port <http> <https> [udp] [port] Change ALL ports (HTTP, HTTPS, JVB UDP & Portal)
   rebrand                          Edit Name + Logo + Color together
 
 Admin Users & Maintenance:
@@ -1312,19 +1383,72 @@ cmd_edit_theme() {
 
 cmd_edit_domain() {
   load_env
-  local new_domain="\${1:-}"
-  if [[ -z "\${new_domain}" ]]; then
-    read_tty "New Domain or Public IP [\${DOCKER_HOST_ADDRESS}]: " new_domain
+  local arg_ip="\${1:-}"
+  local arg_proxy="\${2:-}"
+  local detected_ip current_ip new_ip proxy_yn default_proxy_yn current_redirect new_redirect new_ssl_mode new_url
+
+  detected_ip="$(detect_server_ip)"
+  current_ip="\${SERVER_IP:-\${DOCKER_HOST_ADDRESS:-\${detected_ip}}}"
+  current_redirect="\${STARMEET_REDIRECT_DOMAIN:-}"
+  default_proxy_yn="n"
+  [[ -n "\${current_redirect}" ]] && default_proxy_yn="y"
+
+  info "Auto-detected Server Public IP: \${detected_ip} (current: \${current_ip})"
+
+  if [[ -n "\${arg_ip}" ]]; then
+    new_ip="\${arg_ip}"
+    if [[ -n "\${arg_proxy}" && "\${arg_proxy}" != "none" ]]; then
+      proxy_yn="y"
+      new_redirect="\${arg_proxy}"
+    else
+      proxy_yn="n"
+      new_redirect=""
+    fi
+  else
+    read_tty "1) Server Public IP (آی‌پی سرور — Enter برای \${detected_ip}): " new_ip
+    new_ip="\${new_ip:-\${detected_ip}}"
+
+    read_tty "2) Do you want to proxy ALL StarMeet ports behind a domain? [y/n] (پروکسی روی دامنه؟ y=بله / n=خیر، فقط آی‌پی) [\${default_proxy_yn}]: " proxy_yn
+    proxy_yn="\${proxy_yn:-\${default_proxy_yn}}"
+
+    new_redirect=""
+    if [[ "\${proxy_yn,,}" == "y" || "\${proxy_yn,,}" == "yes" ]]; then
+      while true; do
+        read_tty "3) Proxied Domain (دامنه‌ای که به این سرور پروکسی شده، مثلاً meet.starly.me) [\${current_redirect}]: " new_redirect
+        new_redirect="\${new_redirect:-\${current_redirect}}"
+        new_redirect="\${new_redirect#https://}"
+        new_redirect="\${new_redirect#http://}"
+        new_redirect="\${new_redirect%%/}"
+        [[ -n "\${new_redirect}" ]] && break
+        warn "Proxied domain cannot be empty when proxy mode is enabled."
+      done
+    fi
   fi
-  new_domain="\${new_domain:-\${DOCKER_HOST_ADDRESS}}"
-  local new_url="https://\${new_domain}:\${HTTPS_PORT}"
-  [[ "\${HTTPS_PORT}" == "443" || "\${STARMEET_SSL_MODE:-}" == "reverse-proxy" ]] && new_url="https://\${new_domain}"
-  update_env_key "DOCKER_HOST_ADDRESS" "\${new_domain}"
-  update_env_key "LETSENCRYPT_DOMAIN" "\${new_domain}"
+
+  if [[ -n "\${new_redirect}" ]]; then
+    new_ssl_mode="reverse-proxy"
+    new_url="https://\${new_redirect}"
+    update_env_key "STARMEET_REDIRECT_DOMAIN" "\\"\${new_redirect}\\""
+    update_env_key "STARMEET_SSL_MODE" "\\"\${new_ssl_mode}\\""
+    update_env_key "LETSENCRYPT_DOMAIN" "\${new_redirect}"
+  else
+    new_ssl_mode="self-signed"
+    new_url="https://\${new_ip}:\${HTTPS_PORT}"
+    [[ "\${HTTPS_PORT}" == "443" ]] && new_url="https://\${new_ip}"
+    update_env_key "STARMEET_REDIRECT_DOMAIN" "\\"\\""
+    update_env_key "STARMEET_SSL_MODE" "\\"\${new_ssl_mode}\\""
+    update_env_key "ENABLE_LETSENCRYPT" "0"
+    update_env_key "LETSENCRYPT_DOMAIN" "\${new_ip}"
+  fi
+
+  update_env_key "SERVER_IP" "\${new_ip}"
+  update_env_key "DOCKER_HOST_ADDRESS" "\${new_ip}"
   update_env_key "PUBLIC_URL" "\${new_url}"
   rebuild_branding_files
-  compose up -d --force-recreate web jvb
-  ok "Domain updated! New Meet URL: \${new_url} | Admin Panel: \${new_url}/admin/"
+  info "Applying IP/Proxy settings across ALL ports (Portal:\${PORTAL_PORT:-3080}, HTTPS:\${HTTPS_PORT}, HTTP:\${HTTP_PORT}, JVB:\${JVB_PORT}/udp)..."
+  compose up -d --force-recreate web jvb portal
+  ok "Server IP (\${new_ip}) & Proxy settings applied across all services!"
+  print_links_banner
 }
 
 cmd_edit_security() {
@@ -1337,7 +1461,7 @@ cmd_edit_security() {
     update_env_key "ENABLE_GUESTS" "1"
   elif [[ "\${auth_yn,,}" == "n" ]]; then
     update_env_key "ENABLE_AUTH" "0"
-    update_env_key "ENABLE_GUESTS" "0"
+    update_env_key "ENABLE_GUESTS" "1"
   fi
   if [[ "\${lobby_yn,,}" == "y" ]]; then
     update_env_key "ENABLE_LOBBY" "1"
@@ -1353,16 +1477,16 @@ cmd_edit() {
   local field="\${1:-}"
   shift || true
   case "\${field}" in
-    name)     cmd_edit_name "$@" ;;
-    subtitle) cmd_edit_subtitle "$@" ;;
-    logo)     cmd_edit_logo "$@" ;;
-    color)    cmd_edit_color "$@" ;;
-    theme)    cmd_edit_theme "$@" ;;
-    domain)   cmd_edit_domain "$@" ;;
-    port)     cmd_port "$@" ;;
-    security) cmd_edit_security "$@" ;;
+    name)      cmd_edit_name "$@" ;;
+    subtitle)  cmd_edit_subtitle "$@" ;;
+    logo)      cmd_edit_logo "$@" ;;
+    color)     cmd_edit_color "$@" ;;
+    theme)     cmd_edit_theme "$@" ;;
+    domain|ip) cmd_edit_domain "$@" ;;
+    port)      cmd_port "$@" ;;
+    security)  cmd_edit_security "$@" ;;
     *)
-      err "Usage: starmeet edit <name|subtitle|logo|color|theme|domain|port|security>"
+      err "Usage: starmeet edit <name|subtitle|logo|color|theme|domain|ip|port|security>"
       ;;
   esac
 }
@@ -1372,42 +1496,61 @@ cmd_port() {
   local new_http="\${1:-}"
   local new_https="\${2:-}"
   local new_jvb="\${3:-}"
+  local new_portal="\${4:-}"
+  local current_portal="\${PORTAL_PORT:-3080}"
 
   if [[ -z "\${new_http}" ]]; then
-    read_tty "New HTTP Port [\${HTTP_PORT}]: " new_http
+    read_tty "1) New HTTP Port [\${HTTP_PORT}]: " new_http
     new_http="\${new_http:-\${HTTP_PORT}}"
   fi
   if [[ -z "\${new_https}" ]]; then
-    read_tty "New HTTPS Port [\${HTTPS_PORT}]: " new_https
+    read_tty "2) New HTTPS Port [\${HTTPS_PORT}]: " new_https
     new_https="\${new_https:-\${HTTPS_PORT}}"
   fi
   if [[ -z "\${new_jvb}" ]]; then
-    read_tty "New JVB Media UDP Port [\${JVB_PORT}]: " new_jvb
+    read_tty "3) New JVB Media UDP Port [\${JVB_PORT}]: " new_jvb
     new_jvb="\${new_jvb:-\${JVB_PORT}}"
   fi
+  if [[ -z "\${new_portal}" ]]; then
+    read_tty "4) New Portal Panel Port [\${current_portal}]: " new_portal
+    new_portal="\${new_portal:-\${current_portal}}"
+  fi
 
-  [[ "\${new_http}" =~ ^[0-9]+$ && "\${new_https}" =~ ^[0-9]+$ && "\${new_jvb}" =~ ^[0-9]+$ ]] || \\
-    { err "Usage: starmeet port <http_port> <https_port> [jvb_udp_port]"; return 1; }
-  [[ "\${new_http}" != "\${new_https}" ]] || { err "HTTP and HTTPS ports cannot be identical."; return 1; }
+  [[ "\${new_http}" =~ ^[0-9]+$ && "\${new_https}" =~ ^[0-9]+$ && "\${new_jvb}" =~ ^[0-9]+$ && "\${new_portal}" =~ ^[0-9]+$ ]] || \\
+    { err "Usage: starmeet port <http_port> <https_port> [jvb_udp_port] [portal_port]"; return 1; }
+  [[ "\${new_http}" != "\${new_https}" && "\${new_portal}" != "\${new_http}" && "\${new_portal}" != "\${new_https}" ]] || \\
+    { err "HTTP, HTTPS, and Portal TCP ports must be distinct."; return 1; }
 
   update_env_key "HTTP_PORT" "\${new_http}"
   update_env_key "HTTPS_PORT" "\${new_https}"
   update_env_key "JVB_PORT" "\${new_jvb}"
+  update_env_key "PORTAL_PORT" "\${new_portal}"
 
-  local new_url="https://\${DOCKER_HOST_ADDRESS}:\${new_https}"
-  [[ "\${new_https}" == "443" ]] && new_url="https://\${DOCKER_HOST_ADDRESS}"
+  local host_ip="\${SERVER_IP:-\${DOCKER_HOST_ADDRESS:-127.0.0.1}}"
+  local new_url="https://\${host_ip}:\${new_https}"
+  if [[ -n "\${STARMEET_REDIRECT_DOMAIN:-}" ]]; then
+    if [[ "\${STARMEET_SSL_MODE:-}" == "reverse-proxy" || "\${new_https}" == "443" ]]; then
+      new_url="https://\${STARMEET_REDIRECT_DOMAIN}"
+    else
+      new_url="https://\${STARMEET_REDIRECT_DOMAIN}:\${new_https}"
+    fi
+  elif [[ "\${new_https}" == "443" ]]; then
+    new_url="https://\${host_ip}"
+  fi
   update_env_key "PUBLIC_URL" "\${new_url}"
 
   if command -v ufw >/dev/null 2>&1; then
     ufw allow "\${new_http}/tcp" >/dev/null || true
     ufw allow "\${new_https}/tcp" >/dev/null || true
     ufw allow "\${new_jvb}/udp" >/dev/null || true
+    ufw allow "\${new_portal}/tcp" >/dev/null || true
   fi
 
   rebuild_branding_files
-  info "Applying new port mappings (\${new_http}, \${new_https}, \${new_jvb}/udp)..."
-  compose up -d --force-recreate web jvb
-  ok "Ports updated! Meet URL: \${new_url} | Admin Panel: \${new_url}/admin/"
+  info "Applying ALL port mappings (HTTP:\${new_http}, HTTPS:\${new_https}, JVB:\${new_jvb}/udp, Portal:\${new_portal})..."
+  compose up -d --force-recreate web jvb portal
+  ok "All ports updated!"
+  print_links_banner
 }
 
 cmd_rebrand() {
@@ -1557,8 +1700,8 @@ cmd_menu() {
     printf "\\n\${C_BOLD}  [ Separate Edits ]\${C_RESET}\\n"
     printf "   6) Edit Meet Name               7) Edit Logo (Auto-Resize)\\n"
     printf "   8) Edit Primary Color           9) Edit Welcome Subtitle\\n"
-    printf "  10) Edit Theme & Language       11) Edit Ports (HTTP/HTTPS/UDP)\\n"
-    printf "  12) Edit Domain / Server IP     13) Edit Auth & Lobby Security\\n"
+    printf "  10) Edit Theme & Language       11) Edit All Ports (HTTP/HTTPS/UDP/Portal)\\n"
+    printf "  12) Edit Server IP & Proxy      13) Edit Auth & Lobby Security\\n"
     printf "\\n\${C_BOLD}  [ Admin Users & Maintenance ]\${C_RESET}\\n"
     printf "  14) Admin / Moderator Users     15) SSL Certificate Setup\\n"
     printf "  16) Create Backup               17) Restore Backup\\n"
@@ -1941,6 +2084,7 @@ services:
       - HTTPS_PORT=\${HTTPS_PORT:-${config.httpsPort}}
       - SERVER_IP=\${SERVER_IP:-\${DOCKER_HOST_ADDRESS:-}}
       - STARMEET_REDIRECT_DOMAIN=\${STARMEET_REDIRECT_DOMAIN:-}
+      - STARMEET_SSL_MODE=\${STARMEET_SSL_MODE:-self-signed}
       - STARMEET_DB_PATH=/data/starmeet.db
       - STARMEET_APP_NAME=\${STARMEET_APP_NAME:-${sanitizeEnvValue(config.appName)}}
       - STARMEET_SUBTITLE=\${STARMEET_SUBTITLE:-${sanitizeEnvValue(config.welcomeSubtitle)}}
