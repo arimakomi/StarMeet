@@ -22,6 +22,24 @@ export function isValidPort(port: number): boolean {
   return Number.isInteger(port) && port >= 1 && port <= 65535;
 }
 
+export function normalizeProxyPath(raw: string | undefined, fallback: string): string {
+  const s = (raw ?? '').trim();
+  if (!s) return fallback;
+  if (s.toLowerCase() === 'none' || s === '-') return '';
+  if (s === '/') return '/';
+  const cleaned = '/' + s.replace(/^\/+|\/+$/g, '');
+  return cleaned === '/' ? '/' : cleaned;
+}
+
+export function resolveProxyPaths(config: StarMeetConfig) {
+  return {
+    portal: normalizeProxyPath(config.proxyPaths?.portal, '/'),
+    https: normalizeProxyPath(config.proxyPaths?.https, '/meet'),
+    http: normalizeProxyPath(config.proxyPaths?.http, '/http'),
+    jvb: normalizeProxyPath(config.proxyPaths?.jvb, '/colibri-ws'),
+  };
+}
+
 export function isValidDomainOrIp(value: string): boolean {
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > 253) return false;
@@ -289,6 +307,27 @@ collect_configuration() {
     printf '%s' "\${ip}"
   }
 
+  normalize_proxy_path() {
+    local raw="\${1:-}"
+    local fallback="\${2:-/}"
+    raw="$(printf '%s' "\${raw}" | tr -d '[:space:]')"
+    if [[ -z "\${raw}" ]]; then
+      printf '%s' "\${fallback}"
+      return
+    fi
+    if [[ "\${raw,,}" == "none" || "\${raw}" == "-" ]]; then
+      printf ''
+      return
+    fi
+    if [[ "\${raw}" == "/" ]]; then
+      printf '/'
+      return
+    fi
+    raw="/\${raw#/}"
+    raw="\${raw%/}"
+    printf '%s' "\${raw:-/}"
+  }
+
   DETECTED_IP="$(detect_server_ip)"
   info "Auto-detected Server Public IP: \${DETECTED_IP}"
 
@@ -298,6 +337,11 @@ collect_configuration() {
 
   prompt_value "8) Do you want to reverse-proxy StarMeet behind a domain? [y/n] (می‌خواهید روی دامنه پروکسی کنید؟ y=بله / n=خیر، فقط آی‌پی)" "n" USE_PROXY_YN
   REDIRECT_DOMAIN=""
+  PORTAL_PROXY_PATH="/"
+  HTTPS_PROXY_PATH="/meet"
+  HTTP_PROXY_PATH="/http"
+  JVB_PROXY_PATH="/colibri-ws"
+
   if [[ "\${USE_PROXY_YN,,}" == "y" || "\${USE_PROXY_YN,,}" == "yes" ]]; then
     while true; do
       prompt_value "9) Proxied Domain (دامنه‌ای که به این سرور پروکسی شده، مثلاً meet.starly.me)" "" REDIRECT_DOMAIN
@@ -308,6 +352,28 @@ collect_configuration() {
       warn "Proxied domain cannot be empty when proxy mode is enabled."
     done
     SSL_MODE="reverse-proxy"
+
+    printf "\\n\${C_BOLD}  [ Per-Port Proxy Paths on https://\${REDIRECT_DOMAIN} ]\${C_RESET}\\n"
+    printf "  Assign a distinct URL path for each port on your single domain (or type 'none' to skip HTTP):\\n"
+    prompt_value "  9a) Portal Panel Proxy Path (مسیر پنل و صفحه اصلی، مثلاً / یا /portal)" "/" PORTAL_PROXY_PATH
+    PORTAL_PROXY_PATH="$(normalize_proxy_path "\${PORTAL_PROXY_PATH}" "/")"
+
+    local default_https_path="/meet"
+    [[ "\${PORTAL_PROXY_PATH}" != "/" ]] && default_https_path="/"
+    while true; do
+      prompt_value "  9b) Meet HTTPS Proxy Path (مسیر اتاق‌های جلسه، مثلاً /meet)" "\${default_https_path}" HTTPS_PROXY_PATH
+      HTTPS_PROXY_PATH="$(normalize_proxy_path "\${HTTPS_PROXY_PATH}" "\${default_https_path}")"
+      if [[ -n "\${HTTPS_PROXY_PATH}" && "\${HTTPS_PROXY_PATH}" != "\${PORTAL_PROXY_PATH}" ]]; then
+        break
+      fi
+      warn "Meet HTTPS path cannot be empty or identical to Portal path ('\${PORTAL_PROXY_PATH}') on the same domain."
+    done
+
+    prompt_value "  9c) HTTP Port Proxy Path (مسیر پورت HTTP یا none برای غیرفعال)" "/http" HTTP_PROXY_PATH
+    HTTP_PROXY_PATH="$(normalize_proxy_path "\${HTTP_PROXY_PATH}" "/http")"
+
+    prompt_value "  9d) JVB Media WebSocket Proxy Path (مسیر وب‌سوکت مدیا؛ UDP مستقیم روی IP است)" "/colibri-ws" JVB_PROXY_PATH
+    JVB_PROXY_PATH="$(normalize_proxy_path "\${JVB_PROXY_PATH}" "/colibri-ws")"
   else
     SSL_MODE="self-signed"
   fi
@@ -375,20 +441,24 @@ generate_secrets_and_env() {
   local enable_le="0"
   [[ "\${SSL_MODE}" == "letsencrypt" && -n "\${REDIRECT_DOMAIN}" ]] && enable_le="1"
 
-  # Run all services on SERVER_IP; if proxied behind REDIRECT_DOMAIN, expose clean HTTPS domain URL
+  # Run all services on SERVER_IP; if proxied behind REDIRECT_DOMAIN, expose clean HTTPS domain + path URL
+  local https_path_suffix=""
+  if [[ -n "\${HTTPS_PROXY_PATH:-}" && "\${HTTPS_PROXY_PATH}" != "/" ]]; then
+    https_path_suffix="\${HTTPS_PROXY_PATH}"
+  fi
   local public_url="https://\${SERVER_IP}:\${HTTPS_PORT}"
   if [[ -n "\${REDIRECT_DOMAIN}" ]]; then
     if [[ "\${SSL_MODE}" == "reverse-proxy" || "\${HTTPS_PORT}" == "443" ]]; then
-      public_url="https://\${REDIRECT_DOMAIN}"
+      public_url="https://\${REDIRECT_DOMAIN}\${https_path_suffix}"
     else
-      public_url="https://\${REDIRECT_DOMAIN}:\${HTTPS_PORT}"
+      public_url="https://\${REDIRECT_DOMAIN}:\${HTTPS_PORT}\${https_path_suffix}"
     fi
   elif [[ "\${HTTPS_PORT}" == "443" ]]; then
     public_url="https://\${SERVER_IP}"
   fi
 
   mkdir -p "\${INSTALL_DIR}/config"/{web,transcripts,prosody/config,prosody/prosody-plugins-custom,jicofo,jvb,jibri}
-  mkdir -p "\${INSTALL_DIR}/branding/assets" "\${INSTALL_DIR}/backups"
+  mkdir -p "\${INSTALL_DIR}/branding/assets" "\${INSTALL_DIR}/backups" "\${INSTALL_DIR}/nginx"
 
   cat > "\${INSTALL_DIR}/.env" <<EOF
 # Generated by StarMeet Installer (https://github.com/${repoFull})
@@ -401,6 +471,12 @@ STARMEET_DEFAULT_LANG="\${DEFAULT_LANG_VAL}"
 STARMEET_LOGO_SOURCE="\${LOGO_SOURCE}"
 STARMEET_SSL_MODE="\${SSL_MODE}"
 STARMEET_REDIRECT_DOMAIN="\${REDIRECT_DOMAIN}"
+
+# Per-port reverse proxy paths on a single domain
+PORTAL_PROXY_PATH="\${PORTAL_PROXY_PATH:-/}"
+HTTPS_PROXY_PATH="\${HTTPS_PROXY_PATH:-/meet}"
+HTTP_PROXY_PATH="\${HTTP_PROXY_PATH:-/http}"
+JVB_PROXY_PATH="\${JVB_PROXY_PATH:-/colibri-ws}"
 
 SERVER_IP=\${SERVER_IP}
 HTTP_PORT=\${HTTP_PORT}
@@ -442,12 +518,16 @@ apply_branding_and_logo() {
     "\${PRIMARY_COLOR}" \\
     "\${APP_NAME}"
 
+  local https_path_suffix=""
+  if [[ -n "\${HTTPS_PROXY_PATH:-}" && "\${HTTPS_PROXY_PATH}" != "/" ]]; then
+    https_path_suffix="\${HTTPS_PROXY_PATH}"
+  fi
   local public_url="https://\${SERVER_IP}:\${HTTPS_PORT}"
   if [[ -n "\${REDIRECT_DOMAIN}" ]]; then
     if [[ "\${SSL_MODE}" == "reverse-proxy" || "\${HTTPS_PORT}" == "443" ]]; then
-      public_url="https://\${REDIRECT_DOMAIN}"
+      public_url="https://\${REDIRECT_DOMAIN}\${https_path_suffix}"
     else
-      public_url="https://\${REDIRECT_DOMAIN}:\${HTTPS_PORT}"
+      public_url="https://\${REDIRECT_DOMAIN}:\${HTTPS_PORT}\${https_path_suffix}"
     fi
   elif [[ "\${HTTPS_PORT}" == "443" ]]; then
     public_url="https://\${SERVER_IP}"
@@ -490,12 +570,15 @@ config.defaultLanguage = '\${DEFAULT_LANG_VAL}';
 if (!config.subject) {
   config.subject = '\${safe_app_js}';
 }
-// Dynamically bind BOSH & XMPP WebSocket to the active browser origin (works seamlessly on IP or Domain)
+// Dynamically bind BOSH & XMPP WebSocket to active browser origin & optional subpath proxy
 if (typeof window !== 'undefined' && window.location) {
   var _smOrigin = window.location.origin;
   var _smWsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  config.bosh = _smOrigin + '/http-bind';
-  config.websocket = _smWsProto + '//' + window.location.host + '/xmpp-websocket';
+  var _smProxyPath = '\${https_path_suffix}';
+  var _smBasePath = (_smProxyPath && (window.location.pathname === _smProxyPath || window.location.pathname.indexOf(_smProxyPath + '/') === 0)) ? _smProxyPath : '';
+  config.bosh = _smOrigin + _smBasePath + '/http-bind';
+  config.websocket = _smWsProto + '//' + window.location.host + _smBasePath + '/xmpp-websocket';
+  config.websocketKeepAliveUrl = _smOrigin + _smBasePath + '/_unlock';
 }
 config.p2p = { enabled: true };
 config.disableDeepLinking = true;
@@ -780,14 +863,21 @@ install_cli_and_start() {
     fi
   fi
 
+  # Generate ready-to-use per-port Nginx reverse proxy config
+  STARMEET_DIR="\${INSTALL_DIR}" bash "\${INSTALL_DIR}/bin/starmeet" rebuild-branding >/dev/null 2>&1 || true
+
   local direct_meet_url="https://\${SERVER_IP}:\${HTTPS_PORT}"
   [[ "\${HTTPS_PORT}" == "443" ]] && direct_meet_url="https://\${SERVER_IP}"
+  local https_suffix=""
+  [[ -n "\${HTTPS_PROXY_PATH:-}" && "\${HTTPS_PROXY_PATH}" != "/" ]] && https_suffix="\${HTTPS_PROXY_PATH}"
+  local portal_suffix=""
+  [[ -n "\${PORTAL_PROXY_PATH:-}" && "\${PORTAL_PROXY_PATH}" != "/" ]] && portal_suffix="\${PORTAL_PROXY_PATH}"
   local final_url="\${direct_meet_url}"
   if [[ -n "\${REDIRECT_DOMAIN}" ]]; then
     if [[ "\${SSL_MODE}" == "reverse-proxy" || "\${HTTPS_PORT}" == "443" ]]; then
-      final_url="https://\${REDIRECT_DOMAIN}"
+      final_url="https://\${REDIRECT_DOMAIN}\${https_suffix}"
     else
-      final_url="https://\${REDIRECT_DOMAIN}:\${HTTPS_PORT}"
+      final_url="https://\${REDIRECT_DOMAIN}:\${HTTPS_PORT}\${https_suffix}"
     fi
   fi
 
@@ -795,12 +885,19 @@ install_cli_and_start() {
   printf "\${C_GREEN}\${C_BOLD}  \${APP_NAME} is now live!\${C_RESET}\\n"
   printf "  Server IP:      \${SERVER_IP}\\n"
   if [[ -n "\${REDIRECT_DOMAIN}" ]]; then
-    printf "  Proxied Domain: \${final_url}  (Reverse Proxy Active)\\n"
+    printf "  Proxied Domain: https://\${REDIRECT_DOMAIN}  (Per-Port Path Proxy Active)\\n"
+    printf "    • Portal (\${PORTAL_PORT}): https://\${REDIRECT_DOMAIN}\${portal_suffix:-/}\\n"
+    printf "    • Meet   (\${HTTPS_PORT}): https://\${REDIRECT_DOMAIN}\${https_suffix:-/}\\n"
+    if [[ -n "\${HTTP_PROXY_PATH:-}" ]]; then
+      printf "    • HTTP   (\${HTTP_PORT}):  https://\${REDIRECT_DOMAIN}\${HTTP_PROXY_PATH}\\n"
+    fi
+    printf "    • JVB WS (\${JVB_PORT}):   wss://\${REDIRECT_DOMAIN}\${JVB_PROXY_PATH:-/colibri-ws}\\n"
+    printf "    • Nginx Config: \${INSTALL_DIR}/nginx/starmeet-proxy.conf\\n"
   fi
-  printf "  Portal Panel:   http://\${SERVER_IP}:\${PORTAL_PORT:-\${DEFAULT_PORTAL_PORT}}  (Signup, Login & Full Panel)\\n"
-  printf "  Meet HTTPS:     \${direct_meet_url}\\n"
-  printf "  Admin Panel:    \${final_url}/admin/\\n"
-  printf "  HTTP Port URL:  http://\${SERVER_IP}:\${HTTP_PORT}\\n"
+  printf "  Direct Portal:  http://\${SERVER_IP}:\${PORTAL_PORT:-\${DEFAULT_PORTAL_PORT}}\\n"
+  printf "  Direct HTTPS:   \${direct_meet_url}\\n"
+  printf "  Admin Panel:    \${final_url%/}/admin/\\n"
+  printf "  Direct HTTP:    http://\${SERVER_IP}:\${HTTP_PORT}\\n"
   printf "  Media UDP:      \${SERVER_IP}:\${JVB_PORT}/udp\\n"
   printf "  Local DB:       \${INSTALL_DIR}/data/starmeet.db (SQLite)\\n"
   printf "  CLI Menu:       Run 'starmeet' anytime for full management menu\\n"
@@ -900,9 +997,139 @@ detect_server_ip() {
   printf '%s' "\${ip}"
 }
 
+normalize_proxy_path() {
+  local raw="\${1:-}"
+  local fallback="\${2:-/}"
+  raw="$(printf '%s' "\${raw}" | tr -d '[:space:]')"
+  if [[ -z "\${raw}" ]]; then
+    printf '%s' "\${fallback}"
+    return
+  fi
+  if [[ "\${raw,,}" == "none" || "\${raw}" == "-" ]]; then
+    printf ''
+    return
+  fi
+  if [[ "\${raw}" == "/" ]]; then
+    printf '/'
+    return
+  fi
+  raw="/\${raw#/}"
+  raw="\${raw%/}"
+  printf '%s' "\${raw:-/}"
+}
+
+generate_nginx_proxy_file() {
+  load_env
+  mkdir -p "\${INSTALL_DIR}/nginx"
+  local dom="\${STARMEET_REDIRECT_DOMAIN:-\${SERVER_IP:-meet.example.com}}"
+  local p_portal="\${PORTAL_PROXY_PATH:-/}"
+  local p_https="\${HTTPS_PROXY_PATH:-/meet}"
+  local p_http="\${HTTP_PROXY_PATH:-/http}"
+  local p_jvb="\${JVB_PROXY_PATH:-/colibri-ws}"
+  local port_portal="\${PORTAL_PORT:-3080}"
+  local port_https="\${HTTPS_PORT:-8443}"
+  local port_http="\${HTTP_PORT:-8080}"
+  local port_jvb="\${JVB_PORT:-10000}"
+
+  local portal_loc="\${p_portal}"
+  [[ "\${portal_loc}" != "/" ]] && portal_loc="\${portal_loc}/"
+  local https_loc="\${p_https}"
+  [[ "\${https_loc}" != "/" ]] && https_loc="\${https_loc}/"
+
+  {
+    printf "# ==============================================================================\\n"
+    printf "# StarMeet Per-Port Path Reverse Proxy Configuration (Auto-Generated)\\n"
+    printf "# Domain: %s | Portal:%s (%s) | Meet:%s (%s) | HTTP:%s (%s) | JVB WS:%s (%s/udp)\\n" \\
+      "\${dom}" "\${port_portal}" "\${p_portal}" "\${port_https}" "\${p_https}" "\${port_http}" "\${p_http:-disabled}" "\${p_jvb}" "\${port_jvb}"
+    printf "# ==============================================================================\\n"
+    printf "server {\\n"
+    printf "    listen 80;\\n"
+    printf "    server_name %s;\\n" "\${dom}"
+    printf '    return 301 https://$host$request_uri;\\n'
+    printf "}\\n\\n"
+    printf "server {\\n"
+    printf "    listen 443 ssl http2;\\n"
+    printf "    server_name %s;\\n\\n" "\${dom}"
+    printf "    ssl_certificate     /etc/letsencrypt/live/%s/fullchain.pem;\\n" "\${dom}"
+    printf "    ssl_certificate_key /etc/letsencrypt/live/%s/privkey.pem;\\n" "\${dom}"
+    printf "    ssl_protocols       TLSv1.2 TLSv1.3;\\n"
+    printf "    client_max_body_size 50M;\\n\\n"
+
+    # 1. JVB Colibri WebSocket path
+    if [[ -n "\${p_jvb}" ]]; then
+      printf "    # JVB Colibri WebSocket (Note: UDP media %s/udp connects directly to Server IP)\\n" "\${port_jvb}"
+      printf "    location ^~ %s {\\n" "\${p_jvb}"
+      printf "        proxy_pass https://127.0.0.1:%s/colibri-ws;\\n" "\${port_https}"
+      printf "        proxy_ssl_verify off;\\n"
+      printf "        proxy_http_version 1.1;\\n"
+      printf '        proxy_set_header Upgrade $http_upgrade;\\n'
+      printf '        proxy_set_header Connection "upgrade";\\n'
+      printf '        proxy_set_header Host $host;\\n'
+      printf "        tcp_nodelay on;\\n"
+      printf "    }\\n\\n"
+    fi
+
+    # 2. Meet HTTPS Port path (Jitsi rooms, BOSH & XMPP WebSocket)
+    if [[ "\${p_https}" != "/" ]]; then
+      printf "    # Jitsi Meet HTTPS Port (%s) on path %s\\n" "\${port_https}" "\${p_https}"
+      printf "    location = %s { return 301 %s/; }\\n" "\${p_https}" "\${p_https}"
+      printf "    location ^~ %s {\\n" "\${https_loc}"
+      printf "        proxy_pass https://127.0.0.1:%s/;\\n" "\${port_https}"
+    else
+      printf "    # Jitsi Meet HTTPS Port (%s) on root /\\n" "\${port_https}"
+      printf "    location / {\\n"
+      printf "        proxy_pass https://127.0.0.1:%s;\\n" "\${port_https}"
+    fi
+    printf "        proxy_ssl_verify off;\\n"
+    printf "        proxy_http_version 1.1;\\n"
+    printf '        proxy_set_header Upgrade $http_upgrade;\\n'
+    printf '        proxy_set_header Connection "upgrade";\\n'
+    printf '        proxy_set_header Host $host;\\n'
+    printf '        proxy_set_header X-Real-IP $remote_addr;\\n'
+    printf '        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\\n'
+    printf '        proxy_set_header X-Forwarded-Proto $scheme;\\n'
+    printf "        proxy_read_timeout 900s;\\n"
+    printf "        tcp_nodelay on;\\n"
+    printf "    }\\n\\n"
+
+    # 3. Optional HTTP Port path
+    if [[ -n "\${p_http}" && "\${p_http}" != "/" && "\${p_http}" != "\${p_https}" && "\${p_http}" != "\${p_portal}" ]]; then
+      printf "    # Jitsi HTTP Port (%s) on path %s\\n" "\${port_http}" "\${p_http}"
+      printf "    location = %s { return 301 %s/; }\\n" "\${p_http}" "\${p_http}"
+      printf "    location ^~ %s/ {\\n" "\${p_http}"
+      printf "        proxy_pass http://127.0.0.1:%s/;\\n" "\${port_http}"
+      printf '        proxy_set_header Host $host;\\n'
+      printf '        proxy_set_header X-Real-IP $remote_addr;\\n'
+      printf '        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\\n'
+      printf '        proxy_set_header X-Forwarded-Proto $scheme;\\n'
+      printf "    }\\n\\n"
+    fi
+
+    # 4. Portal Panel Port path
+    if [[ "\${p_portal}" != "/" ]]; then
+      printf "    # StarMeet Local Portal Panel (%s) on path %s\\n" "\${port_portal}" "\${p_portal}"
+      printf "    location = %s { return 301 %s/; }\\n" "\${p_portal}" "\${p_portal}"
+      printf "    location ^~ %s {\\n" "\${portal_loc}"
+      printf "        proxy_pass http://127.0.0.1:%s/;\\n" "\${port_portal}"
+    else
+      printf "    # StarMeet Local Portal Panel (%s) on root /\\n" "\${port_portal}"
+      printf "    location / {\\n"
+      printf "        proxy_pass http://127.0.0.1:%s;\\n" "\${port_portal}"
+    fi
+    printf "        proxy_http_version 1.1;\\n"
+    printf '        proxy_set_header Host $host;\\n'
+    printf '        proxy_set_header X-Real-IP $remote_addr;\\n'
+    printf '        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\\n'
+    printf '        proxy_set_header X-Forwarded-Proto $scheme;\\n'
+    printf "    }\\n"
+    printf "}\\n"
+  } > "\${INSTALL_DIR}/nginx/starmeet-proxy.conf"
+}
+
 print_links_banner() {
   load_env
   local state mods auth_label lobby_label admin_url http_url host_ip direct_https_url
+  local p_portal p_https p_http p_jvb
   state="$(get_service_state)"
   mods="$(get_moderator_list)"
   [[ -z "\${mods}" ]] && mods="(none — add with option 14)"
@@ -913,6 +1140,10 @@ print_links_banner() {
   [[ "\${HTTPS_PORT}" == "443" ]] && direct_https_url="https://\${host_ip}"
   admin_url="\${PUBLIC_URL%/}/admin/"
   http_url="http://\${host_ip}:\${HTTP_PORT}"
+  p_portal="\${PORTAL_PROXY_PATH:-/}"
+  p_https="\${HTTPS_PROXY_PATH:-/meet}"
+  p_http="\${HTTP_PROXY_PATH:-}"
+  p_jvb="\${JVB_PROXY_PATH:-/colibri-ws}"
 
   printf "\\n\${C_CYAN}\${C_BOLD}================================================================\${C_RESET}\\n"
   printf "\${C_BOLD}  StarMeet Control Center — %s\${C_RESET}\\n" "\${STARMEET_APP_NAME:-StarMeet}"
@@ -920,15 +1151,25 @@ print_links_banner() {
   printf "  Status:         \${C_GREEN}%s\${C_RESET}\\n" "\${state}"
   printf "  Server IP:      \${C_BOLD}%s\${C_RESET}\\n" "\${host_ip}"
   if [[ -n "\${STARMEET_REDIRECT_DOMAIN:-}" ]]; then
+    local ps_portal="" ps_https=""
+    [[ "\${p_portal}" != "/" ]] && ps_portal="\${p_portal}"
+    [[ "\${p_https}" != "/" ]] && ps_https="\${p_https}"
     printf "  Proxied Domain: \${C_BOLD}https://%s\${C_RESET}  (Mode: %s)\\n" "\${STARMEET_REDIRECT_DOMAIN}" "\${STARMEET_SSL_MODE:-reverse-proxy}"
+    printf "    • Portal (%s): https://%s%s\\n" "\${PORTAL_PORT:-3080}" "\${STARMEET_REDIRECT_DOMAIN}" "\${ps_portal:-/}"
+    printf "    • Meet   (%s): https://%s%s\\n" "\${HTTPS_PORT}" "\${STARMEET_REDIRECT_DOMAIN}" "\${ps_https:-/}"
+    if [[ -n "\${p_http}" ]]; then
+      printf "    • HTTP   (%s):  https://%s%s\\n" "\${HTTP_PORT}" "\${STARMEET_REDIRECT_DOMAIN}" "\${p_http}"
+    fi
+    printf "    • JVB WS (%s): wss://%s%s\\n" "\${JVB_PORT}" "\${STARMEET_REDIRECT_DOMAIN}" "\${p_jvb}"
+    printf "    • Nginx Conf:  %s/nginx/starmeet-proxy.conf\\n" "\${INSTALL_DIR}"
   else
     printf "  Proxy Mode:     Direct IP Only (no reverse-proxy domain)\\n"
   fi
-  printf "  Portal Panel:   \${C_BOLD}http://%s:%s\${C_RESET}  (Neo-Brutalism Auth & Panel)\\n" "\${host_ip}" "\${PORTAL_PORT:-3080}"
+  printf "  Direct Portal:  \${C_BOLD}http://%s:%s\${C_RESET}  (Neo-Brutalism Auth & Panel)\\n" "\${host_ip}" "\${PORTAL_PORT:-3080}"
   printf "  Meet URL:       \${C_BOLD}%s\${C_RESET}\\n" "\${PUBLIC_URL}"
   printf "  Direct HTTPS:   %s\\n" "\${direct_https_url}"
   printf "  Admin Panel:    \${C_BOLD}%s\${C_RESET}\\n" "\${admin_url}"
-  printf "  HTTP Link:      %s\\n" "\${http_url}"
+  printf "  Direct HTTP:    %s\\n" "\${http_url}"
   printf "  Media UDP:      %s:%s/udp\\n" "\${host_ip}" "\${JVB_PORT}"
   printf "  Local DB:       %s/data/starmeet.db (SQLite)\\n" "\${INSTALL_DIR}"
   printf "  Brand Color:    %s | Theme: %s | Lang: %s\\n" "\${STARMEET_PRIMARY_COLOR:-#2563EB}" "\${STARMEET_THEME_MODE:-dark}" "\${STARMEET_DEFAULT_LANG:-fa}"
@@ -983,6 +1224,11 @@ interfaceConfig.SHOW_PROMOTIONAL_CLOSE_PAGE = false;
 interfaceConfig.MOBILE_APP_PROMO = false;
 EOF
 
+  local https_proxy_suffix=""
+  if [[ -n "\${HTTPS_PROXY_PATH:-}" && "\${HTTPS_PROXY_PATH}" != "/" ]]; then
+    https_proxy_suffix="\${HTTPS_PROXY_PATH}"
+  fi
+
   cat > "\${INSTALL_DIR}/branding/custom-config.js" <<EOF
 config.defaultLanguage = '\${lang}';
 if (!config.subject) {
@@ -991,8 +1237,11 @@ if (!config.subject) {
 if (typeof window !== 'undefined' && window.location) {
   var _smOrigin = window.location.origin;
   var _smWsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  config.bosh = _smOrigin + '/http-bind';
-  config.websocket = _smWsProto + '//' + window.location.host + '/xmpp-websocket';
+  var _smProxyPath = '\${https_proxy_suffix}';
+  var _smBasePath = (_smProxyPath && (window.location.pathname === _smProxyPath || window.location.pathname.indexOf(_smProxyPath + '/') === 0)) ? _smProxyPath : '';
+  config.bosh = _smOrigin + _smBasePath + '/http-bind';
+  config.websocket = _smWsProto + '//' + window.location.host + _smBasePath + '/xmpp-websocket';
+  config.websocketKeepAliveUrl = _smOrigin + _smBasePath + '/_unlock';
 }
 config.p2p = { enabled: true };
 config.disableDeepLinking = true;
@@ -1218,6 +1467,8 @@ EOF
 </body>
 </html>
 EOF
+
+  generate_nginx_proxy_file
 }
 
 cmd_help() {
@@ -1385,21 +1636,40 @@ cmd_edit_domain() {
   load_env
   local arg_ip="\${1:-}"
   local arg_proxy="\${2:-}"
+  local arg_portal_path="\${3:-}"
+  local arg_https_path="\${4:-}"
+  local arg_http_path="\${5:-}"
+  local arg_jvb_path="\${6:-}"
   local detected_ip current_ip new_ip proxy_yn default_proxy_yn current_redirect new_redirect new_ssl_mode new_url
+  local cur_portal_path cur_https_path cur_http_path cur_jvb_path
+  local new_portal_path new_https_path new_http_path new_jvb_path
 
   detected_ip="$(detect_server_ip)"
   current_ip="\${SERVER_IP:-\${DOCKER_HOST_ADDRESS:-\${detected_ip}}}"
   current_redirect="\${STARMEET_REDIRECT_DOMAIN:-}"
+  cur_portal_path="\${PORTAL_PROXY_PATH:-/}"
+  cur_https_path="\${HTTPS_PROXY_PATH:-/meet}"
+  cur_http_path="\${HTTP_PROXY_PATH:-/http}"
+  cur_jvb_path="\${JVB_PROXY_PATH:-/colibri-ws}"
   default_proxy_yn="n"
   [[ -n "\${current_redirect}" ]] && default_proxy_yn="y"
 
   info "Auto-detected Server Public IP: \${detected_ip} (current: \${current_ip})"
+
+  new_portal_path="\${cur_portal_path}"
+  new_https_path="\${cur_https_path}"
+  new_http_path="\${cur_http_path}"
+  new_jvb_path="\${cur_jvb_path}"
 
   if [[ -n "\${arg_ip}" ]]; then
     new_ip="\${arg_ip}"
     if [[ -n "\${arg_proxy}" && "\${arg_proxy}" != "none" ]]; then
       proxy_yn="y"
       new_redirect="\${arg_proxy}"
+      [[ -n "\${arg_portal_path}" ]] && new_portal_path="$(normalize_proxy_path "\${arg_portal_path}" "/")"
+      [[ -n "\${arg_https_path}" ]] && new_https_path="$(normalize_proxy_path "\${arg_https_path}" "/meet")"
+      [[ -n "\${arg_http_path}" ]] && new_http_path="$(normalize_proxy_path "\${arg_http_path}" "")"
+      [[ -n "\${arg_jvb_path}" ]] && new_jvb_path="$(normalize_proxy_path "\${arg_jvb_path}" "/colibri-ws")"
     else
       proxy_yn="n"
       new_redirect=""
@@ -1422,14 +1692,46 @@ cmd_edit_domain() {
         [[ -n "\${new_redirect}" ]] && break
         warn "Proxied domain cannot be empty when proxy mode is enabled."
       done
+
+      printf "\\n\${C_BOLD}  [ Per-Port Proxy Paths on https://\${new_redirect} ]\${C_RESET}\\n"
+      read_tty "  4a) Portal Panel Path (پورت \${PORTAL_PORT:-3080}) [\${cur_portal_path}]: " new_portal_path
+      new_portal_path="$(normalize_proxy_path "\${new_portal_path:-\${cur_portal_path}}" "/")"
+
+      local suggested_https="\${cur_https_path}"
+      [[ "\${suggested_https}" == "\${new_portal_path}" ]] && suggested_https="/meet"
+      while true; do
+        read_tty "  4b) Meet HTTPS Path (پورت \${HTTPS_PORT}) [\${suggested_https}]: " new_https_path
+        new_https_path="$(normalize_proxy_path "\${new_https_path:-\${suggested_https}}" "/meet")"
+        if [[ -n "\${new_https_path}" && "\${new_https_path}" != "\${new_portal_path}" ]]; then
+          break
+        fi
+        warn "Meet HTTPS path cannot be empty or identical to Portal path ('\${new_portal_path}')."
+      done
+
+      read_tty "  4c) HTTP Port Path (پورت \${HTTP_PORT} — یا none برای غیرفعال) [\${cur_http_path:-none}]: " new_http_path
+      if [[ -z "\${new_http_path}" ]]; then
+        new_http_path="\${cur_http_path}"
+      else
+        new_http_path="$(normalize_proxy_path "\${new_http_path}" "")"
+      fi
+
+      read_tty "  4d) JVB Media WebSocket Path (پورت \${JVB_PORT}) [\${cur_jvb_path}]: " new_jvb_path
+      new_jvb_path="$(normalize_proxy_path "\${new_jvb_path:-\${cur_jvb_path}}" "/colibri-ws")"
     fi
   fi
 
+  local https_suffix=""
+  [[ -n "\${new_https_path}" && "\${new_https_path}" != "/" ]] && https_suffix="\${new_https_path}"
+
   if [[ -n "\${new_redirect}" ]]; then
     new_ssl_mode="reverse-proxy"
-    new_url="https://\${new_redirect}"
+    new_url="https://\${new_redirect}\${https_suffix}"
     update_env_key "STARMEET_REDIRECT_DOMAIN" "\\"\${new_redirect}\\""
     update_env_key "STARMEET_SSL_MODE" "\\"\${new_ssl_mode}\\""
+    update_env_key "PORTAL_PROXY_PATH" "\\"\${new_portal_path}\\""
+    update_env_key "HTTPS_PROXY_PATH" "\\"\${new_https_path}\\""
+    update_env_key "HTTP_PROXY_PATH" "\\"\${new_http_path}\\""
+    update_env_key "JVB_PROXY_PATH" "\\"\${new_jvb_path}\\""
     update_env_key "LETSENCRYPT_DOMAIN" "\${new_redirect}"
   else
     new_ssl_mode="self-signed"
@@ -1445,9 +1747,9 @@ cmd_edit_domain() {
   update_env_key "DOCKER_HOST_ADDRESS" "\${new_ip}"
   update_env_key "PUBLIC_URL" "\${new_url}"
   rebuild_branding_files
-  info "Applying IP/Proxy settings across ALL ports (Portal:\${PORTAL_PORT:-3080}, HTTPS:\${HTTPS_PORT}, HTTP:\${HTTP_PORT}, JVB:\${JVB_PORT}/udp)..."
+  info "Applying IP & Per-Port Proxy Paths across ALL ports (Portal:\${PORTAL_PORT:-3080}, HTTPS:\${HTTPS_PORT}, HTTP:\${HTTP_PORT}, JVB:\${JVB_PORT}/udp)..."
   compose up -d --force-recreate web jvb portal
-  ok "Server IP (\${new_ip}) & Proxy settings applied across all services!"
+  ok "Server IP (\${new_ip}) & Per-Port Proxy paths applied across all services!"
   print_links_banner
 }
 
@@ -1477,22 +1779,24 @@ cmd_edit() {
   local field="\${1:-}"
   shift || true
   case "\${field}" in
-    name)      cmd_edit_name "$@" ;;
-    subtitle)  cmd_edit_subtitle "$@" ;;
-    logo)      cmd_edit_logo "$@" ;;
-    color)     cmd_edit_color "$@" ;;
-    theme)     cmd_edit_theme "$@" ;;
-    domain|ip) cmd_edit_domain "$@" ;;
-    port)      cmd_port "$@" ;;
-    security)  cmd_edit_security "$@" ;;
+    name)            cmd_edit_name "$@" ;;
+    subtitle)        cmd_edit_subtitle "$@" ;;
+    logo)            cmd_edit_logo "$@" ;;
+    color)           cmd_edit_color "$@" ;;
+    theme)           cmd_edit_theme "$@" ;;
+    domain|ip|proxy) cmd_edit_domain "$@" ;;
+    port)            cmd_port "$@" ;;
+    security)        cmd_edit_security "$@" ;;
     *)
-      err "Usage: starmeet edit <name|subtitle|logo|color|theme|domain|ip|port|security>"
+      err "Usage: starmeet edit <name|subtitle|logo|color|theme|ip|proxy|domain|port|security>"
       ;;
   esac
 }
 
 cmd_port() {
   load_env
+  local interactive_mode="0"
+  [[ $# -eq 0 ]] && interactive_mode="1"
   local new_http="\${1:-}"
   local new_https="\${2:-}"
   local new_jvb="\${3:-}"
@@ -1526,13 +1830,48 @@ cmd_port() {
   update_env_key "JVB_PORT" "\${new_jvb}"
   update_env_key "PORTAL_PORT" "\${new_portal}"
 
+  local cur_portal_path="\${PORTAL_PROXY_PATH:-/}"
+  local cur_https_path="\${HTTPS_PROXY_PATH:-/meet}"
+  local cur_http_path="\${HTTP_PROXY_PATH:-/http}"
+  local cur_jvb_path="\${JVB_PROXY_PATH:-/colibri-ws}"
+
+  if [[ "\${interactive_mode}" == "1" && -n "\${STARMEET_REDIRECT_DOMAIN:-}" ]]; then
+    printf "\\n\${C_BOLD}  [ Proxy Paths for https://\${STARMEET_REDIRECT_DOMAIN} (Enter to keep) ]\${C_RESET}\\n"
+    local p_portal p_https p_http p_jvb
+    read_tty "  Portal (\${new_portal}) Path [\${cur_portal_path}]: " p_portal
+    cur_portal_path="$(normalize_proxy_path "\${p_portal:-\${cur_portal_path}}" "/")"
+    while true; do
+      read_tty "  Meet HTTPS (\${new_https}) Path [\${cur_https_path}]: " p_https
+      local candidate_https
+      candidate_https="$(normalize_proxy_path "\${p_https:-\${cur_https_path}}" "/meet")"
+      if [[ -n "\${candidate_https}" && "\${candidate_https}" != "\${cur_portal_path}" ]]; then
+        cur_https_path="\${candidate_https}"
+        break
+      fi
+      warn "Meet HTTPS path cannot match Portal path ('\${cur_portal_path}')."
+    done
+    read_tty "  HTTP (\${new_http}) Path (or 'none') [\${cur_http_path:-none}]: " p_http
+    if [[ -n "\${p_http}" ]]; then
+      cur_http_path="$(normalize_proxy_path "\${p_http}" "")"
+    fi
+    read_tty "  JVB WS (\${new_jvb}) Path [\${cur_jvb_path}]: " p_jvb
+    cur_jvb_path="$(normalize_proxy_path "\${p_jvb:-\${cur_jvb_path}}" "/colibri-ws")"
+
+    update_env_key "PORTAL_PROXY_PATH" "\\"\${cur_portal_path}\\""
+    update_env_key "HTTPS_PROXY_PATH" "\\"\${cur_https_path}\\""
+    update_env_key "HTTP_PROXY_PATH" "\\"\${cur_http_path}\\""
+    update_env_key "JVB_PROXY_PATH" "\\"\${cur_jvb_path}\\""
+  fi
+
   local host_ip="\${SERVER_IP:-\${DOCKER_HOST_ADDRESS:-127.0.0.1}}"
+  local https_suffix=""
+  [[ -n "\${cur_https_path}" && "\${cur_https_path}" != "/" ]] && https_suffix="\${cur_https_path}"
   local new_url="https://\${host_ip}:\${new_https}"
   if [[ -n "\${STARMEET_REDIRECT_DOMAIN:-}" ]]; then
     if [[ "\${STARMEET_SSL_MODE:-}" == "reverse-proxy" || "\${new_https}" == "443" ]]; then
-      new_url="https://\${STARMEET_REDIRECT_DOMAIN}"
+      new_url="https://\${STARMEET_REDIRECT_DOMAIN}\${https_suffix}"
     else
-      new_url="https://\${STARMEET_REDIRECT_DOMAIN}:\${new_https}"
+      new_url="https://\${STARMEET_REDIRECT_DOMAIN}:\${new_https}\${https_suffix}"
     fi
   elif [[ "\${new_https}" == "443" ]]; then
     new_url="https://\${host_ip}"
@@ -1547,7 +1886,7 @@ cmd_port() {
   fi
 
   rebuild_branding_files
-  info "Applying ALL port mappings (HTTP:\${new_http}, HTTPS:\${new_https}, JVB:\${new_jvb}/udp, Portal:\${new_portal})..."
+  info "Applying ALL port mappings & proxy paths (HTTP:\${new_http}, HTTPS:\${new_https}, JVB:\${new_jvb}/udp, Portal:\${new_portal})..."
   compose up -d --force-recreate web jvb portal
   ok "All ports updated!"
   print_links_banner
@@ -1700,8 +2039,8 @@ cmd_menu() {
     printf "\\n\${C_BOLD}  [ Separate Edits ]\${C_RESET}\\n"
     printf "   6) Edit Meet Name               7) Edit Logo (Auto-Resize)\\n"
     printf "   8) Edit Primary Color           9) Edit Welcome Subtitle\\n"
-    printf "  10) Edit Theme & Language       11) Edit All Ports (HTTP/HTTPS/UDP/Portal)\\n"
-    printf "  12) Edit Server IP & Proxy      13) Edit Auth & Lobby Security\\n"
+    printf "  10) Edit Theme & Language       11) Edit All Ports & Proxy Paths\\n"
+    printf "  12) Edit IP, Proxy & Port Paths 13) Edit Auth & Lobby Security\\n"
     printf "\\n\${C_BOLD}  [ Admin Users & Maintenance ]\${C_RESET}\\n"
     printf "  14) Admin / Moderator Users     15) SSL Certificate Setup\\n"
     printf "  16) Create Backup               17) Restore Backup\\n"
@@ -2085,6 +2424,10 @@ services:
       - SERVER_IP=\${SERVER_IP:-\${DOCKER_HOST_ADDRESS:-}}
       - STARMEET_REDIRECT_DOMAIN=\${STARMEET_REDIRECT_DOMAIN:-}
       - STARMEET_SSL_MODE=\${STARMEET_SSL_MODE:-self-signed}
+      - PORTAL_PROXY_PATH=\${PORTAL_PROXY_PATH:-/}
+      - HTTPS_PROXY_PATH=\${HTTPS_PROXY_PATH:-/meet}
+      - HTTP_PROXY_PATH=\${HTTP_PROXY_PATH:-/http}
+      - JVB_PROXY_PATH=\${JVB_PROXY_PATH:-/colibri-ws}
       - STARMEET_DB_PATH=/data/starmeet.db
       - STARMEET_APP_NAME=\${STARMEET_APP_NAME:-${sanitizeEnvValue(config.appName)}}
       - STARMEET_SUBTITLE=\${STARMEET_SUBTITLE:-${sanitizeEnvValue(config.welcomeSubtitle)}}
@@ -2119,9 +2462,13 @@ STARMEET_DEFAULT_LANG="${config.defaultLanguage}"
 STARMEET_LOGO_SOURCE="${sanitizeEnvValue(config.logoUrl)}"
 STARMEET_SSL_MODE="${config.sslMode}"
 
-# --- Network, Server IP & Optional Redirect Domain ---
+# --- Network, Server IP & Per-Port Reverse Proxy Paths ---
 SERVER_IP=127.0.0.1
 STARMEET_REDIRECT_DOMAIN=
+PORTAL_PROXY_PATH=/
+HTTPS_PROXY_PATH=/meet
+HTTP_PROXY_PATH=/http
+JVB_PROXY_PATH=/colibri-ws
 HTTP_PORT=${config.httpPort}
 HTTPS_PORT=${config.httpsPort}
 JVB_PORT=${config.jvbPort}
@@ -2186,9 +2533,11 @@ interfaceConfig.SETTINGS_SECTIONS = ['devices', 'language', 'moderator', 'profil
 
 function generateCustomConfigJs(config: StarMeetConfig): string {
   const safeName = sanitizeJsString(config.appName || 'StarMeet');
+  const paths = resolveProxyPaths(config);
+  const httpsProxySuffix = paths.https && paths.https !== '/' ? sanitizeJsString(paths.https) : '';
   return `// ==============================================================================
 // StarMeet Runtime Config Overrides (Jitsi Meet)
-// Dynamically binds BOSH & WebSocket to active browser origin (IP or Domain)
+// Dynamically binds BOSH & WebSocket to active browser origin & optional subpath proxy
 // Preserves userInfo.displayName & config.subject synced from StarMeet Panel
 // ==============================================================================
 config.defaultLanguage = '${config.defaultLanguage}';
@@ -2202,8 +2551,11 @@ if (!config.subject) {
 if (typeof window !== 'undefined' && window.location) {
   var _smOrigin = window.location.origin;
   var _smWsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  config.bosh = _smOrigin + '/http-bind';
-  config.websocket = _smWsProto + '//' + window.location.host + '/xmpp-websocket';
+  var _smProxyPath = '${httpsProxySuffix}';
+  var _smBasePath = (_smProxyPath && (window.location.pathname === _smProxyPath || window.location.pathname.indexOf(_smProxyPath + '/') === 0)) ? _smProxyPath : '';
+  config.bosh = _smOrigin + _smBasePath + '/http-bind';
+  config.websocket = _smWsProto + '//' + window.location.host + _smBasePath + '/xmpp-websocket';
+  config.websocketKeepAliveUrl = _smOrigin + _smBasePath + '/_unlock';
 }
 config.p2p = {
   enabled: true,
@@ -2460,9 +2812,84 @@ fi
 
 function generateNginxProxyConf(config: StarMeetConfig): string {
   const domain = sanitizeEnvValue(config.domain) || 'meet.example.com';
+  const paths = resolveProxyPaths(config);
+  const portalPort = config.portalPort || 3080;
+  const portalBlock =
+    paths.portal !== '/'
+      ? `    # StarMeet Local Portal Panel (${portalPort}) on path ${paths.portal}
+    location = ${paths.portal} { return 301 ${paths.portal}/; }
+    location ^~ ${paths.portal}/ {
+        proxy_pass http://127.0.0.1:${portalPort}/;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }`
+      : `    # StarMeet Local Portal Panel (${portalPort}) on root /
+    location / {
+        proxy_pass http://127.0.0.1:${portalPort};
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }`;
+
+  const httpsBlock =
+    paths.https !== '/'
+      ? `    # Jitsi Meet HTTPS Port (${config.httpsPort}) on path ${paths.https}
+    location = ${paths.https} { return 301 ${paths.https}/; }
+    location ^~ ${paths.https}/ {
+        proxy_pass https://127.0.0.1:${config.httpsPort}/;
+        proxy_ssl_verify off;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 900s;
+        tcp_nodelay on;
+    }`
+      : `    # Jitsi Meet HTTPS Port (${config.httpsPort}) on root /
+    location / {
+        proxy_pass https://127.0.0.1:${config.httpsPort};
+        proxy_ssl_verify off;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 900s;
+        tcp_nodelay on;
+    }`;
+
+  const httpBlock =
+    paths.http && paths.http !== '/' && paths.http !== paths.https && paths.http !== paths.portal
+      ? `
+    # Jitsi HTTP Port (${config.httpPort}) on path ${paths.http}
+    location = ${paths.http} { return 301 ${paths.http}/; }
+    location ^~ ${paths.http}/ {
+        proxy_pass http://127.0.0.1:${config.httpPort}/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+`
+      : '';
+
   return `# ==============================================================================
-# StarMeet Nginx Reverse Proxy Configuration
-# Forwards standard 443 HTTPS traffic to StarMeet custom port ${config.httpsPort}
+# StarMeet Per-Port Path Nginx Reverse Proxy Configuration
+# Routes all StarMeet ports cleanly on ONE domain using distinct URL paths:
+#   Portal (${portalPort})  -> https://${domain}${paths.portal}
+#   Meet   (${config.httpsPort})  -> https://${domain}${paths.https}
+#   HTTP   (${config.httpPort})  -> ${paths.http ? `https://${domain}${paths.http}` : 'disabled'}
+#   JVB WS (${config.jvbPort}) -> wss://${domain}${paths.jvb}  (UDP ${config.jvbPort}/udp connects directly to Server IP)
 # Place in /etc/nginx/sites-available/starmeet.conf and symlink to sites-enabled
 # ==============================================================================
 server {
@@ -2481,22 +2908,9 @@ server {
 
     client_max_body_size 50M;
 
-    location / {
-        proxy_pass https://127.0.0.1:${config.httpsPort};
-        proxy_ssl_verify off;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_read_timeout 900s;
-    }
-
-    # XMPP & Colibri WebSockets
-    location ~ ^/(xmpp-websocket|colibri-ws) {
-        proxy_pass https://127.0.0.1:${config.httpsPort};
+    # JVB Colibri WebSocket Media Signaling
+    location ^~ ${paths.jvb} {
+        proxy_pass https://127.0.0.1:${config.httpsPort}/colibri-ws;
         proxy_ssl_verify off;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
@@ -2504,6 +2918,10 @@ server {
         proxy_set_header Host $host;
         tcp_nodelay on;
     }
+
+${httpsBlock}
+${httpBlock}
+${portalBlock}
 }
 `;
 }
@@ -2763,6 +3181,10 @@ if [[ -f "\${ENV_FILE}" ]]; then
   ensure_env_key "STARMEET_LOGO_SOURCE" "\\"${sanitizeEnvValue(config.logoUrl)}\\""
   ensure_env_key "STARMEET_SSL_MODE" "\\"${config.sslMode}\\""
   ensure_env_key "STARMEET_REDIRECT_DOMAIN" ""
+  ensure_env_key "PORTAL_PROXY_PATH" "\\"/\\""
+  ensure_env_key "HTTPS_PROXY_PATH" "\\"/meet\\""
+  ensure_env_key "HTTP_PROXY_PATH" "\\"/http\\""
+  ensure_env_key "JVB_PROXY_PATH" "\\"/colibri-ws\\""
   ensure_env_key "SERVER_IP" "\${DETECTED_SERVER_IP}"
   ensure_env_key "ENABLE_LOBBY" "${config.features.enableLobby ? 1 : 0}"
   ensure_env_key "ENABLE_GUESTS" "1"

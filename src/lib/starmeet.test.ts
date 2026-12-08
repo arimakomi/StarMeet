@@ -392,7 +392,7 @@ test('IP-first Jitsi connection fixes, Neo-Brutalism Jitsi theme, HttpOnly cooki
   assert.ok(compose.includes('HTTPS_PORT=${HTTPS_PORT:-'));
 
   const customConfig = byPath.get('branding/custom-config.js')!.content;
-  assert.ok(customConfig.includes("config.bosh = _smOrigin + '/http-bind'"));
+  assert.ok(customConfig.includes("config.bosh = _smOrigin + _smBasePath + '/http-bind'"));
   assert.ok(customConfig.includes('/xmpp-websocket'));
   assert.ok(customConfig.includes('if (!config.subject)'));
 
@@ -432,7 +432,7 @@ test('installer, CLI, portal, and simulator support IP auto-detection, proxy y/n
 
   const cliBin = byPath.get('bin/starmeet')!.content;
   assert.ok(cliBin.includes('detect_server_ip()'));
-  assert.ok(cliBin.includes('domain|ip)'));
+  assert.ok(cliBin.includes('domain|ip|proxy)'));
   assert.ok(cliBin.includes('new_portal'));
   assert.ok(cliBin.includes('compose up -d --force-recreate web jvb portal'));
 
@@ -460,6 +460,93 @@ test('installer, CLI, portal, and simulator support IP auto-detection, proxy y/n
   assert.equal(proxied.nextState.domain, 'meet.starly.me');
   assert.deepEqual(proxied.patchConfig, { domain: 'meet.starly.me', sslMode: 'reverse-proxy' });
 });
+
+test('per-port proxy paths work across installer, CLI, portal, Jitsi custom-config, Nginx conf, updater, and simulator', async () => {
+  const { normalizeProxyPath } = await import('./repoGenerator');
+
+  assert.equal(normalizeProxyPath('meet/', '/meet'), '/meet');
+  assert.equal(normalizeProxyPath('/', '/'), '/');
+  assert.equal(normalizeProxyPath('none', '/http'), '');
+  assert.equal(normalizeProxyPath('  /panel/  ', '/'), '/panel');
+
+  const customPathsConfig = {
+    ...DEFAULT_CONFIG,
+    domain: 'meet.starly.me',
+    sslMode: 'reverse-proxy' as const,
+    proxyPaths: {
+      portal: '/panel',
+      https: '/rooms',
+      http: '/legacy-http',
+      jvb: '/jvb-ws',
+    },
+  };
+
+  const files = generateRepositoryFiles(customPathsConfig);
+  const byPath = new Map(files.map((f) => [f.path, f]));
+
+  const installSh = byPath.get('install.sh')!.content;
+  assert.ok(installSh.includes('normalize_proxy_path()'));
+  assert.ok(installSh.includes('PORTAL_PROXY_PATH'));
+  assert.ok(installSh.includes('HTTPS_PROXY_PATH'));
+  assert.ok(installSh.includes('HTTP_PROXY_PATH'));
+  assert.ok(installSh.includes('JVB_PROXY_PATH'));
+
+  const cliBin = byPath.get('bin/starmeet')!.content;
+  assert.ok(cliBin.includes('generate_nginx_proxy_file()'));
+  assert.ok(cliBin.includes('domain|ip|proxy)'));
+  assert.ok(cliBin.includes('PORTAL_PROXY_PATH'));
+  assert.ok(cliBin.includes('HTTPS_PROXY_PATH'));
+
+  const compose = byPath.get('docker-compose.yml')!.content;
+  assert.ok(compose.includes('PORTAL_PROXY_PATH=${PORTAL_PROXY_PATH:-/}'));
+  assert.ok(compose.includes('HTTPS_PROXY_PATH=${HTTPS_PROXY_PATH:-/meet}'));
+  assert.ok(compose.includes('HTTP_PROXY_PATH=${HTTP_PROXY_PATH:-/http}'));
+  assert.ok(compose.includes('JVB_PROXY_PATH=${JVB_PROXY_PATH:-/colibri-ws}'));
+
+  const customConfig = byPath.get('branding/custom-config.js')!.content;
+  assert.ok(customConfig.includes("var _smProxyPath = '/rooms'"));
+  assert.ok(customConfig.includes("_smOrigin + _smBasePath + '/http-bind'"));
+
+  const nginxConf = byPath.get('nginx/starmeet-proxy.conf')!.content;
+  assert.ok(nginxConf.includes('location ^~ /panel/'));
+  assert.ok(nginxConf.includes('location ^~ /rooms/'));
+  assert.ok(nginxConf.includes('location ^~ /legacy-http/'));
+  assert.ok(nginxConf.includes('location ^~ /jvb-ws'));
+
+  const serverJs = byPath.get('portal/server.js')!.content;
+  assert.ok(serverJs.includes('PORTAL_PROXY_PATH'));
+  assert.ok(serverJs.includes('__STARMEET_PROXY_PATHS__'));
+
+  const portalHtml = byPath.get('portal/public/index.html')!.content;
+  assert.ok(portalHtml.includes('getPortalApiBase()'));
+  assert.ok(portalHtml.includes('bootstrap.proxyPaths'));
+
+  const updateSh = byPath.get('update.sh')!.content;
+  assert.ok(updateSh.includes('ensure_env_key "PORTAL_PROXY_PATH"'));
+  assert.ok(updateSh.includes('ensure_env_key "HTTPS_PROXY_PATH"'));
+
+  // Simulator: valid per-port proxy paths + collision guard
+  const cli = createInitialCliState(DEFAULT_CONFIG);
+  const customProxy = executeCliCommand(
+    cli,
+    'starmeet edit proxy 185.120.44.10 meet.starly.me /panel /meet none /jvb-ws',
+    DEFAULT_CONFIG,
+  );
+  assert.deepEqual(customProxy.nextState.proxyPaths, {
+    portal: '/panel',
+    https: '/meet',
+    http: '',
+    jvb: '/jvb-ws',
+  });
+
+  const collision = executeCliCommand(
+    customProxy.nextState,
+    'starmeet edit proxy 185.120.44.10 meet.starly.me /same /same',
+    DEFAULT_CONFIG,
+  );
+  assert.ok(collision.nextState.history.some((l) => l.kind === 'error' && l.text.includes('cannot be identical')));
+});
+
 
 
 

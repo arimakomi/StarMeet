@@ -74,6 +74,18 @@ const HTTPS_PORT = Number(process.env.HTTPS_PORT || ${config.httpsPort || 8443})
 const SERVER_IP = String(process.env.SERVER_IP || '').trim();
 const REDIRECT_DOMAIN = String(process.env.STARMEET_REDIRECT_DOMAIN || '').trim();
 const SSL_MODE = String(process.env.STARMEET_SSL_MODE || 'self-signed').trim();
+function normalizeProxyPath(raw, fallback) {
+  const s = String(raw === undefined || raw === null ? '' : raw).trim();
+  if (!s) return fallback;
+  if (s.toLowerCase() === 'none' || s === '-') return '';
+  if (s === '/') return '/';
+  const cleaned = '/' + s.replace(/^\\/+|\\/+$/g, '');
+  return cleaned === '/' ? '/' : cleaned;
+}
+const PORTAL_PROXY_PATH = normalizeProxyPath(process.env.PORTAL_PROXY_PATH, '/');
+const HTTPS_PROXY_PATH = normalizeProxyPath(process.env.HTTPS_PROXY_PATH, '/meet');
+const HTTP_PROXY_PATH = normalizeProxyPath(process.env.HTTP_PROXY_PATH, '/http');
+const JVB_PROXY_PATH = normalizeProxyPath(process.env.JVB_PROXY_PATH, '/colibri-ws');
 const DB_PATH = path.resolve(process.env.STARMEET_DB_PATH || '/data/starmeet.db');
 const DEFAULT_APP_NAME = process.env.STARMEET_APP_NAME || '${appName}';
 const DEFAULT_SUBTITLE = process.env.STARMEET_SUBTITLE || '${subtitle}';
@@ -363,7 +375,14 @@ function createSession(userId) {
 const server = http.createServer(async (req, res) => {
   try {
     const parsedUrl = new URL(req.url || '/', 'http://localhost');
-    const pathname = parsedUrl.pathname;
+    let pathname = parsedUrl.pathname;
+    if (PORTAL_PROXY_PATH && PORTAL_PROXY_PATH !== '/') {
+      if (pathname === PORTAL_PROXY_PATH) {
+        pathname = '/';
+      } else if (pathname.startsWith(PORTAL_PROXY_PATH + '/')) {
+        pathname = pathname.slice(PORTAL_PROXY_PATH.length) || '/';
+      }
+    }
     const method = req.method || 'GET';
 
     // Public Health & Bootstrap
@@ -386,6 +405,12 @@ const server = http.createServer(async (req, res) => {
         serverIp: SERVER_IP,
         redirectDomain: REDIRECT_DOMAIN,
         sslMode: SSL_MODE,
+        proxyPaths: {
+          portal: PORTAL_PROXY_PATH || '/',
+          https: HTTPS_PROXY_PATH || '/',
+          http: HTTP_PROXY_PATH || '',
+          jvb: JVB_PROXY_PATH || '/colibri-ws',
+        },
         allowSignup: settings.allow_signup !== '0',
         stats: { users: Number(userCount), rooms: Number(roomCount) },
       });
@@ -729,6 +754,21 @@ const server = http.createServer(async (req, res) => {
               ? 'image/svg+xml'
               : 'application/octet-stream';
 
+    if (ext === '.html') {
+      const injectedPaths = JSON.stringify({
+        portal: PORTAL_PROXY_PATH || '/',
+        https: HTTPS_PROXY_PATH || '/',
+        http: HTTP_PROXY_PATH || '',
+        jvb: JVB_PROXY_PATH || '/colibri-ws',
+      }).replace(/</g, '\\u003c');
+      const html = fs
+        .readFileSync(safeFile, 'utf8')
+        .replace('</head>', '<script>window.__STARMEET_PROXY_PATHS__=' + injectedPaths + ';</script></head>');
+      res.writeHead(200, { 'Content-Type': mime, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache' });
+      res.end(html);
+      return;
+    }
+
     res.writeHead(200, { 'Content-Type': mime, 'X-Content-Type-Options': 'nosniff' });
     fs.createReadStream(safeFile).pipe(res);
   } catch (error) {
@@ -737,7 +777,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(\`[StarMeet Portal] Neo-Brutalism Portal + Local SQLite running on http://0.0.0.0:\${PORT} (DB: \${DB_PATH})\`);
+  console.log(\`[StarMeet Portal] Neo-Brutalism Portal + Local SQLite running on http://0.0.0.0:\${PORT} (PortalPath: \${PORTAL_PROXY_PATH}, MeetPath: \${HTTPS_PROXY_PATH}, DB: \${DB_PATH})\`);
 });
 `;
 }
@@ -1158,9 +1198,22 @@ export function generatePortalIndexHtml(config: StarMeetConfig): string {
         serverIp: '',
         redirectDomain: '',
         sslMode: 'self-signed',
+        proxyPaths: window.__STARMEET_PROXY_PATHS__ || { portal: '/', https: '/meet', http: '/http', jvb: '/colibri-ws' },
       };
 
       const $ = (id) => document.getElementById(id);
+
+      function getPortalApiBase() {
+        const portalPath = String((bootstrap.proxyPaths && bootstrap.proxyPaths.portal) || '/').trim();
+        if (portalPath && portalPath !== '/') {
+          const norm = '/' + portalPath.replace(/^\\/+|\\/+$/g, '');
+          const locPath = window.location.pathname || '/';
+          if (locPath === norm || locPath.startsWith(norm + '/')) {
+            return norm;
+          }
+        }
+        return '';
+      }
 
       function getDynamicMeetBaseUrl() {
         const host = window.location.hostname || bootstrap.serverIp || '127.0.0.1';
@@ -1169,7 +1222,12 @@ export function generatePortalIndexHtml(config: StarMeetConfig): string {
         const isProxiedHost =
           (proxiedDomain && host.toLowerCase() === proxiedDomain) ||
           (bootstrap.sslMode === 'reverse-proxy' && !window.location.port);
-        if (isProxiedHost || httpsPort === 443) {
+        if (isProxiedHost) {
+          const rawHttpsPath = String((bootstrap.proxyPaths && bootstrap.proxyPaths.https) || '/').trim();
+          const httpsSuffix = rawHttpsPath && rawHttpsPath !== '/' ? '/' + rawHttpsPath.replace(/^\\/+|\\/+$/g, '') : '';
+          return 'https://' + host + httpsSuffix;
+        }
+        if (httpsPort === 443) {
           return 'https://' + host;
         }
         return 'https://' + host + ':' + httpsPort;
@@ -1216,7 +1274,8 @@ export function generatePortalIndexHtml(config: StarMeetConfig): string {
       async function api(path, opts = {}) {
         const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
         if (authToken) headers.Authorization = 'Bearer ' + authToken;
-        const res = await fetch(path, Object.assign({ credentials: 'same-origin' }, opts, { headers }));
+        const fullPath = getPortalApiBase() + path;
+        const res = await fetch(fullPath, Object.assign({ credentials: 'same-origin' }, opts, { headers }));
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || 'خطا در ارتباط با سرور');
         return data;

@@ -1,6 +1,6 @@
 import { normalizeHex } from './colorUtils';
-import { getPublicMeetUrl, isValidPort } from './repoGenerator';
-import type { StarMeetConfig } from './types';
+import { getPublicMeetUrl, isValidPort, normalizeProxyPath, resolveProxyPaths } from './repoGenerator';
+import type { ProxyPaths, StarMeetConfig } from './types';
 
 type ThemeMode = StarMeetConfig['themeMode'];
 export type ServicePowerState = 'running' | 'stopped';
@@ -23,6 +23,7 @@ export interface CliSimState {
   jvbPort: number;
   portalPort: number;
   domain: string;
+  proxyPaths: ProxyPaths;
   logoUrl: string;
   enableAuth: boolean;
   enableLobby: boolean;
@@ -77,6 +78,7 @@ function buildLinksBanner(state: CliSimState): CliOutputLine[] {
     makeLine('success', `  Admin Panel:    ${adminUrl}`),
     makeLine('code', `  HTTP Link:      ${httpUrl}`),
     makeLine('code', `  Media UDP:      ${state.jvbPort}/udp`),
+    makeLine('code', `  Proxy Paths:    Portal=${state.proxyPaths.portal} | Meet=${state.proxyPaths.https} | HTTP=${state.proxyPaths.http || 'none'} | JVB=${state.proxyPaths.jvb}`),
     makeLine('code', `  Local DB:       /opt/starmeet/data/starmeet.db (SQLite)`),
     makeLine('code', `  Brand Color:    ${state.primaryColor}  | Theme: ${state.themeMode}  | Lang: ${state.defaultLanguage}`),
     makeLine('code', `  Subtitle:       ${state.welcomeSubtitle}`),
@@ -97,8 +99,8 @@ function buildInteractiveMenu(state: CliSimState): CliOutputLine[] {
     makeLine('info', `  [ Separate Edits ]`),
     makeLine('code', `    6) Edit Meet Name                7) Edit Welcome Subtitle`),
     makeLine('code', `    8) Edit Brand Logo (Auto-Resize) 9) Edit Primary Color`),
-    makeLine('code', `   10) Edit Theme & Language        11) Edit Server IP & Proxy Domain`),
-    makeLine('code', `   12) Edit All Ports (HTTP/HTTPS/UDP/Portal)  13) Edit Security (Auth & Lobby)`),
+    makeLine('code', `   10) Edit Theme & Language        11) Edit IP, Proxy Domain & Port Paths`),
+    makeLine('code', `   12) Edit All Ports & Proxy Paths 13) Edit Security (Auth & Lobby)`),
     makeLine('info', `  [ Admin Users & Maintenance ]`),
     makeLine('code', `   14) List Admin/Host Users       15) Add Admin/Host User`),
     makeLine('code', `   16) Remove Admin/Host User      17) View Live Logs`),
@@ -122,6 +124,7 @@ export function createInitialCliState(config: StarMeetConfig): CliSimState {
     jvbPort: config.jvbPort,
     portalPort: config.portalPort,
     domain: config.domain,
+    proxyPaths: resolveProxyPaths(config),
     logoUrl: config.logoUrl,
     enableAuth: config.features.enableAuth,
     enableLobby: config.features.enableLobby,
@@ -250,10 +253,10 @@ export function executeCliCommand(
       }
       case 11:
         lines.push(
-          makeLine('info', `[Edit Server IP & Proxy Domain] Auto-detected IP & Current: ${next.domain}`),
-          makeLine('code', `  Run: starmeet edit ip <server_ip> [proxied_domain]`),
+          makeLine('info', `[Edit Server IP, Proxy Domain & Port Paths] Current: ${next.domain}`),
+          makeLine('code', `  Run: starmeet edit ip <server_ip> [domain] [portal_path] [https_path] [http_path] [jvb_path]`),
           makeLine('code', `  Example (IP only):  starmeet edit ip 185.120.44.10`),
-          makeLine('code', `  Example (Proxied):  starmeet edit ip 185.120.44.10 meet.starly.me`),
+          makeLine('code', `  Example (Proxied):  starmeet edit ip 185.120.44.10 meet.starly.me / /meet /http /colibri-ws`),
         );
         next.history = [...state.history, ...lines];
         return { nextState: next };
@@ -544,24 +547,74 @@ export function executeCliCommand(
         }
 
         case 'domain':
-        case 'ip': {
+        case 'ip':
+        case 'proxy': {
           const ipOrDom = args[2]?.trim();
           const proxiedDom = args[3]?.trim();
+          const hasProxyDom = Boolean(proxiedDom && proxiedDom !== 'none');
           if (!ipOrDom || ipOrDom.includes(' ')) {
-            lines.push(makeLine('error', `[ERR] Usage: starmeet edit ip <server_ip> [proxied_domain]`));
-          } else {
-            const effectiveHost = proxiedDom && proxiedDom !== 'none' ? proxiedDom : ipOrDom;
-            next.domain = effectiveHost;
-            patchConfig = {
-              domain: effectiveHost,
-              sslMode: proxiedDom && proxiedDom !== 'none' ? 'reverse-proxy' : 'self-signed',
-            };
             lines.push(
-              makeLine('info', `[starmeet] Server IP set to ${ipOrDom} | Proxy: ${proxiedDom && proxiedDom !== 'none' ? proxiedDom : 'OFF (Direct IP only)'}`),
-              makeLine('info', `[starmeet] Recreating web, jvb & portal across ALL ports (Portal:${next.portalPort}, HTTPS:${next.httpsPort}, HTTP:${next.httpPort}, UDP:${next.jvbPort})...`),
-              makeLine('success', `[OK] Server IP & Proxy settings updated!`),
-              makeLine('success', `  Portal Panel: ${getSimPortalUrl(next)}`),
-              makeLine('success', `  Meet URL:     ${getSimPublicUrl(next)}`),
+              makeLine(
+                'error',
+                `[ERR] Usage: starmeet edit ip <server_ip> [proxied_domain] [portal_path] [https_path] [http_path] [jvb_path]`,
+              ),
+            );
+          } else {
+            const effectiveHost = hasProxyDom ? proxiedDom! : ipOrDom;
+            const nextPaths: ProxyPaths = {
+              portal: args[4] ? normalizeProxyPath(args[4], '/') : next.proxyPaths.portal,
+              https: args[5] ? normalizeProxyPath(args[5], '/meet') : next.proxyPaths.https,
+              http: args[6] ? normalizeProxyPath(args[6], '') : next.proxyPaths.http,
+              jvb: args[7] ? normalizeProxyPath(args[7], '/colibri-ws') : next.proxyPaths.jvb,
+            };
+            if (hasProxyDom && nextPaths.portal === nextPaths.https) {
+              lines.push(
+                makeLine(
+                  'error',
+                  `[ERR] Portal path (${nextPaths.portal}) and Meet HTTPS path (${nextPaths.https}) cannot be identical on the same domain.`,
+                ),
+              );
+              break;
+            }
+            next.domain = effectiveHost;
+            next.proxyPaths = nextPaths;
+            patchConfig = args[4]
+              ? {
+                  domain: effectiveHost,
+                  sslMode: hasProxyDom ? 'reverse-proxy' : 'self-signed',
+                  proxyPaths: nextPaths,
+                }
+              : {
+                  domain: effectiveHost,
+                  sslMode: hasProxyDom ? 'reverse-proxy' : 'self-signed',
+                };
+            lines.push(
+              makeLine(
+                'info',
+                `[starmeet] Server IP set to ${ipOrDom} | Proxy: ${hasProxyDom ? proxiedDom : 'OFF (Direct IP only)'}`,
+              ),
+              ...(hasProxyDom
+                ? [
+                    makeLine(
+                      'code',
+                      `  Paths -> Portal:${nextPaths.portal} | Meet:${nextPaths.https} | HTTP:${nextPaths.http || 'none'} | JVB:${nextPaths.jvb}`,
+                    ),
+                    makeLine('code', `  Nginx Config regenerated: /opt/starmeet/nginx/starmeet-proxy.conf`),
+                  ]
+                : []),
+              makeLine(
+                'info',
+                `[starmeet] Recreating web, jvb & portal across ALL ports (Portal:${next.portalPort}, HTTPS:${next.httpsPort}, HTTP:${next.httpPort}, UDP:${next.jvbPort})...`,
+              ),
+              makeLine('success', `[OK] Server IP & Per-Port Proxy settings updated!`),
+              makeLine(
+                'success',
+                `  Portal Panel: ${hasProxyDom ? `https://${proxiedDom}${nextPaths.portal === '/' ? '/' : nextPaths.portal}` : getSimPortalUrl(next)}`,
+              ),
+              makeLine(
+                'success',
+                `  Meet URL:     ${hasProxyDom ? `https://${proxiedDom}${nextPaths.https === '/' ? '' : nextPaths.https}` : getSimPublicUrl(next)}`,
+              ),
               makeLine('success', `  Admin Panel:  ${getSimAdminUrl(next)}`),
             );
           }

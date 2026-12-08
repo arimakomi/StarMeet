@@ -406,9 +406,22 @@
         serverIp: '',
         redirectDomain: '',
         sslMode: 'self-signed',
+        proxyPaths: window.__STARMEET_PROXY_PATHS__ || { portal: '/', https: '/meet', http: '/http', jvb: '/colibri-ws' },
       };
 
       const $ = (id) => document.getElementById(id);
+
+      function getPortalApiBase() {
+        const portalPath = String((bootstrap.proxyPaths && bootstrap.proxyPaths.portal) || '/').trim();
+        if (portalPath && portalPath !== '/') {
+          const norm = '/' + portalPath.replace(/^\/+|\/+$/g, '');
+          const locPath = window.location.pathname || '/';
+          if (locPath === norm || locPath.startsWith(norm + '/')) {
+            return norm;
+          }
+        }
+        return '';
+      }
 
       function getDynamicMeetBaseUrl() {
         const host = window.location.hostname || bootstrap.serverIp || '127.0.0.1';
@@ -417,7 +430,12 @@
         const isProxiedHost =
           (proxiedDomain && host.toLowerCase() === proxiedDomain) ||
           (bootstrap.sslMode === 'reverse-proxy' && !window.location.port);
-        if (isProxiedHost || httpsPort === 443) {
+        if (isProxiedHost) {
+          const rawHttpsPath = String((bootstrap.proxyPaths && bootstrap.proxyPaths.https) || '/').trim();
+          const httpsSuffix = rawHttpsPath && rawHttpsPath !== '/' ? '/' + rawHttpsPath.replace(/^\/+|\/+$/g, '') : '';
+          return 'https://' + host + httpsSuffix;
+        }
+        if (httpsPort === 443) {
           return 'https://' + host;
         }
         return 'https://' + host + ':' + httpsPort;
@@ -464,7 +482,8 @@
       async function api(path, opts = {}) {
         const headers = Object.assign({ 'Content-Type': 'application/json' }, opts.headers || {});
         if (authToken) headers.Authorization = 'Bearer ' + authToken;
-        const res = await fetch(path, Object.assign({ credentials: 'same-origin' }, opts, { headers }));
+        const fullPath = getPortalApiBase() + path;
+        const res = await fetch(fullPath, Object.assign({ credentials: 'same-origin' }, opts, { headers }));
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || 'خطا در ارتباط با سرور');
         return data;

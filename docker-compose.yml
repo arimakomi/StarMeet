@@ -154,6 +154,10 @@ services:
       - SERVER_IP=${SERVER_IP:-${DOCKER_HOST_ADDRESS:-}}
       - STARMEET_REDIRECT_DOMAIN=${STARMEET_REDIRECT_DOMAIN:-}
       - STARMEET_SSL_MODE=${STARMEET_SSL_MODE:-self-signed}
+      - PORTAL_PROXY_PATH=${PORTAL_PROXY_PATH:-/}
+      - HTTPS_PROXY_PATH=${HTTPS_PROXY_PATH:-/meet}
+      - HTTP_PROXY_PATH=${HTTP_PROXY_PATH:-/http}
+      - JVB_PROXY_PATH=${JVB_PROXY_PATH:-/colibri-ws}
       - STARMEET_DB_PATH=/data/starmeet.db
       - STARMEET_APP_NAME=${STARMEET_APP_NAME:-StarMeet}
       - STARMEET_SUBTITLE=${STARMEET_SUBTITLE:-پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا}

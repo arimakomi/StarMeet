@@ -15,6 +15,13 @@ export interface StarMeetFeatures {
   enableTurnServer: boolean;
 }
 
+export interface ProxyPaths {
+  portal: string;
+  https: string;
+  http: string;
+  jvb: string;
+}
+
 export interface StarMeetConfig {
   repoOwner: string;
   repoName: string;
@@ -31,6 +38,7 @@ export interface StarMeetConfig {
   jvbPort: number;
   portalPort: number;
   sslMode: SslMode;
+  proxyPaths?: ProxyPaths;
   adminEmail: string;
   timezone: string;
   features: StarMeetFeatures;
@@ -232,6 +240,12 @@ export const DEFAULT_CONFIG: StarMeetConfig = {
   jvbPort: 10000,
   portalPort: 3080,
   sslMode: 'self-signed',
+  proxyPaths: {
+    portal: '/',
+    https: '/meet',
+    http: '/http',
+    jvb: '/colibri-ws',
+  },
   adminEmail: 'admin@example.com',
   timezone: 'Asia/Tehran',
   features: {
