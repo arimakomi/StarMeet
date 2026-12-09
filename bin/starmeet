@@ -265,11 +265,11 @@ print_links_banner() {
     [[ "${p_portal}" != "/" ]] && ps_portal="${p_portal}"
     [[ "${p_https}" != "/" ]] && ps_https="${p_https}"
 
-    printf "\n${C_AMBER}${C_BOLD}  [1] DNS Record (تنظیم DNS دامنه)${C_RESET}\n"
+    printf "\n${C_AMBER}${C_BOLD}  [1] DNS Record${C_RESET}\n"
     printf "      Type: ${C_BOLD}A${C_RESET}   |   Host: ${C_BOLD}%s${C_RESET}   |   Target: ${C_BOLD}%s${C_RESET}\n" "${dom}" "${host_ip}"
 
     printf "\n${C_AMBER}${C_BOLD}  [2] Reverse Proxy Path Rules for https://%s${C_RESET}\n" "${dom}"
-    printf "      (برای Nginx / Nginx Proxy Manager / Caddy / Cloudflare / پنل پروکسی)\n"
+    printf "      (For Nginx / Nginx Proxy Manager / Caddy / Cloudflare / Reverse Proxy)\n"
     printf "      ┌──────────────────────────────────────────────────────────────────┐\n"
     printf "      │ 1) Portal Panel  -> Path: ${C_BOLD}%-13s${C_RESET} => ${C_GREEN}http://127.0.0.1:%s${C_RESET}\n" "${p_portal}" "${port_portal}"
     printf "      │    URL: https://%s%s   | WebSockets: ON (Auto-bridges Jitsi /libs)\n" "${dom}" "${ps_portal:-/}"
@@ -291,10 +291,10 @@ print_links_banner() {
     fi
     printf "      └──────────────────────────────────────────────────────────────────┘\n"
 
-    printf "\n${C_AMBER}${C_BOLD}  [3] Required UDP Media Port (فایروال — ضروری برای تصویر و صدا)${C_RESET}\n"
+    printf "\n${C_AMBER}${C_BOLD}  [3] Required UDP Media Port (Firewall - required for video & audio)${C_RESET}\n"
     printf "      Open ${C_BOLD}%s/udp${C_RESET} directly on ${C_BOLD}%s${C_RESET} (UDP cannot be HTTP-proxied)\n" "${JVB_PORT}" "${host_ip}"
 
-    printf "\n${C_AMBER}${C_BOLD}  [4] Activate Ready Nginx Config (نصب سریع روی Nginx)${C_RESET}\n"
+    printf "\n${C_AMBER}${C_BOLD}  [4] Activate Ready Nginx Config${C_RESET}\n"
     printf "      sudo ln -sf %s/nginx/starmeet-proxy.conf /etc/nginx/sites-enabled/starmeet.conf\n" "${INSTALL_DIR}"
     printf "      sudo nginx -t && sudo systemctl reload nginx\n"
     printf "      ${C_DIM}Full Nginx / Caddy / NPM copy-paste guide: run 'starmeet guide'${C_RESET}\n"
@@ -303,14 +303,14 @@ print_links_banner() {
     printf "      Portal: http://%s:%s | Meet: %s | HTTP: %s\n" "${host_ip}" "${port_portal}" "${direct_https_url}" "${http_url}"
     printf "      Admin:  %s | DB: %s/data/starmeet.db\n" "${admin_url}" "${INSTALL_DIR}"
   else
-    printf "\n${C_AMBER}${C_BOLD}  [1] Direct IP Connection URLs (اتصال مستقیم با آی‌پی)${C_RESET}\n"
-    printf "      • Portal Panel (صفحه اصلی و پنل):  ${C_BOLD}http://%s:%s${C_RESET}\n" "${host_ip}" "${port_portal}"
-    printf "      • Meet Rooms   (اتاق‌های جلسه):    ${C_BOLD}%s${C_RESET}\n" "${direct_https_url}"
-    printf "      • Admin Panel  (پنل سریع جیتسی):   ${C_BOLD}%s${C_RESET}\n" "${admin_url}"
+    printf "\n${C_AMBER}${C_BOLD}  [1] Direct IP Connection URLs${C_RESET}\n"
+    printf "      • Portal Panel (Home & Panel):      ${C_BOLD}http://%s:%s${C_RESET}\n" "${host_ip}" "${port_portal}"
+    printf "      • Meet Rooms   (Video Rooms):       ${C_BOLD}%s${C_RESET}\n" "${direct_https_url}"
+    printf "      • Admin Panel  (Quick Jitsi Admin): ${C_BOLD}%s${C_RESET}\n" "${admin_url}"
     printf "      • HTTP Port:                        %s\n" "${http_url}"
     printf "      • Media UDP:                        %s:%s/udp\n" "${host_ip}" "${JVB_PORT}"
 
-    printf "\n${C_AMBER}${C_BOLD}  [2] Required Firewall Ports (پورت‌های ضروری فایروال)${C_RESET}\n"
+    printf "\n${C_AMBER}${C_BOLD}  [2] Required Firewall Ports${C_RESET}\n"
     printf "      TCP: ${C_BOLD}%s, %s, %s${C_RESET}   |   UDP: ${C_BOLD}%s${C_RESET}\n" "${port_portal}" "${HTTPS_PORT}" "${HTTP_PORT}" "${JVB_PORT}"
     printf "      DB:  %s/data/starmeet.db\n" "${INSTALL_DIR}"
     printf "      ${C_DIM}Want to connect a domain with per-port proxy paths? Run 'starmeet edit proxy'${C_RESET}\n"
@@ -2329,16 +2329,16 @@ cmd_edit_domain() {
       new_redirect=""
     fi
   else
-    read_tty "1) Server Public IP (آی‌پی سرور — Enter برای ${detected_ip}): " new_ip
+    read_tty "1) Server Public IP (press Enter for ${detected_ip}): " new_ip
     new_ip="${new_ip:-${detected_ip}}"
 
-    read_tty "2) Do you want to proxy ALL StarMeet ports behind a domain? [y/n] (پروکسی روی دامنه؟ y=بله / n=خیر، فقط آی‌پی) [${default_proxy_yn}]: " proxy_yn
+    read_tty "2) Do you want to proxy ALL StarMeet ports behind a domain? [y/n] (y=Yes / n=No, IP only) [${default_proxy_yn}]: " proxy_yn
     proxy_yn="${proxy_yn:-${default_proxy_yn}}"
 
     new_redirect=""
     if [[ "${proxy_yn,,}" == "y" || "${proxy_yn,,}" == "yes" ]]; then
       while true; do
-        read_tty "3) Proxied Domain (دامنه‌ای که به این سرور پروکسی شده، مثلاً meet.starly.me) [${current_redirect}]: " new_redirect
+        read_tty "3) Proxied Domain (e.g. meet.example.com) [${current_redirect}]: " new_redirect
         new_redirect="${new_redirect:-${current_redirect}}"
         new_redirect="${new_redirect#https://}"
         new_redirect="${new_redirect#http://}"
@@ -2348,13 +2348,13 @@ cmd_edit_domain() {
       done
 
       printf "\n${C_BOLD}  [ Per-Port Proxy Paths on https://${new_redirect} ]${C_RESET}\n"
-      read_tty "  4a) Portal Panel Path (پورت ${PORTAL_PORT:-3080}) [${cur_portal_path}]: " new_portal_path
+      read_tty "  4a) Portal Panel Path (Port ${PORTAL_PORT:-3080}) [${cur_portal_path}]: " new_portal_path
       new_portal_path="$(normalize_proxy_path "${new_portal_path:-${cur_portal_path}}" "/")"
 
       local suggested_https="${cur_https_path}"
       [[ "${suggested_https}" == "${new_portal_path}" ]] && suggested_https="/meet"
       while true; do
-        read_tty "  4b) Meet HTTPS Path (پورت ${HTTPS_PORT}) [${suggested_https}]: " new_https_path
+        read_tty "  4b) Meet HTTPS Path (Port ${HTTPS_PORT}) [${suggested_https}]: " new_https_path
         new_https_path="$(normalize_proxy_path "${new_https_path:-${suggested_https}}" "/meet")"
         if [[ -n "${new_https_path}" && "${new_https_path}" != "${new_portal_path}" ]]; then
           break
@@ -2362,14 +2362,14 @@ cmd_edit_domain() {
         warn "Meet HTTPS path cannot be empty or identical to Portal path ('${new_portal_path}')."
       done
 
-      read_tty "  4c) HTTP Port Path (پورت ${HTTP_PORT} — یا none برای غیرفعال) [${cur_http_path:-none}]: " new_http_path
+      read_tty "  4c) HTTP Port Path (Port ${HTTP_PORT} - or 'none' to disable) [${cur_http_path:-none}]: " new_http_path
       if [[ -z "${new_http_path}" ]]; then
         new_http_path="${cur_http_path}"
       else
         new_http_path="$(normalize_proxy_path "${new_http_path}" "")"
       fi
 
-      read_tty "  4d) JVB Media WebSocket Path (پورت ${JVB_PORT}) [${cur_jvb_path}]: " new_jvb_path
+      read_tty "  4d) JVB Media WebSocket Path (Port ${JVB_PORT}) [${cur_jvb_path}]: " new_jvb_path
       new_jvb_path="$(normalize_proxy_path "${new_jvb_path:-${cur_jvb_path}}" "/colibri-ws")"
     fi
   fi

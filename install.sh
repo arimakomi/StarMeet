@@ -11,7 +11,7 @@ BIN_PATH="/usr/local/bin/starmeet"
 
 # Default presets from repository configuration
 DEFAULT_APP_NAME='StarMeet'
-DEFAULT_SUBTITLE='پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا'
+DEFAULT_SUBTITLE='Secure self-hosted HD video conferencing'
 DEFAULT_LOGO_URL='https://raw.githubusercontent.com/arimakomi/starmeet/main/assets/default-logo.svg'
 DEFAULT_PRIMARY_COLOR='#2563EB'
 DEFAULT_THEME_MODE='dark'
@@ -121,15 +121,15 @@ collect_configuration() {
   printf "  Repo: https://github.com/arimakomi/starmeet\n"
   printf "${C_BOLD}====================================================${C_RESET}\n\n"
 
-  prompt_value "1) Meet / Brand Name (اسم میت)" "${DEFAULT_APP_NAME}" APP_NAME
-  prompt_value "2) Welcome Subtitle (توضیح صفحه ورود)" "${DEFAULT_SUBTITLE}" WELCOME_SUBTITLE
-  prompt_value "3) Logo URL or local file path (آدرس یا مسیر لوگو)" "${DEFAULT_LOGO_URL}" LOGO_SOURCE
+  prompt_value "1) Meet / Brand Name" "${DEFAULT_APP_NAME}" APP_NAME
+  prompt_value "2) Welcome Subtitle" "${DEFAULT_SUBTITLE}" WELCOME_SUBTITLE
+  prompt_value "3) Logo URL or local file path" "${DEFAULT_LOGO_URL}" LOGO_SOURCE
 
   printf "\nPrimary Color Presets:\n"
   printf "  1) #2563EB (Cobalt Blue)   2) #059669 (Emerald)   3) #0284C7 (Sky)\n"
   printf "  4) #E11D48 (Rose)          5) #D97706 (Amber)     6) #4F46E5 (Indigo)\n"
   while true; do
-    prompt_value "4) Primary Color Hex or preset 1-6 (رنگ اصلی)" "${DEFAULT_PRIMARY_COLOR}" COLOR_CHOICE
+    prompt_value "4) Primary Color Hex or preset 1-6" "${DEFAULT_PRIMARY_COLOR}" COLOR_CHOICE
     case "${COLOR_CHOICE}" in
       1) PRIMARY_COLOR="#2563EB"; break ;;
       2) PRIMARY_COLOR="#059669"; break ;;
@@ -183,9 +183,9 @@ collect_configuration() {
 
   prompt_value "5) Theme Mode [dark/light]" "${DEFAULT_THEME_MODE}" THEME_MODE
   prompt_value "6) Default UI Language [fa/en]" "${DEFAULT_LANG}" DEFAULT_LANG_VAL
-  prompt_value "7) Server Public IP (آی‌پی سرور — تشخیص خودکار؛ برای تایید Enter بزنید)" "${DETECTED_IP}" SERVER_IP
+  prompt_value "7) Server Public IP (auto-detected; press Enter to confirm)" "${DETECTED_IP}" SERVER_IP
 
-  prompt_value "8) Do you want to reverse-proxy StarMeet behind a domain? [y/n] (می‌خواهید روی دامنه پروکسی کنید؟ y=بله / n=خیر، فقط آی‌پی)" "n" USE_PROXY_YN
+  prompt_value "8) Do you want to reverse-proxy StarMeet behind a domain? [y/n] (y=Yes / n=No, IP only)" "n" USE_PROXY_YN
   REDIRECT_DOMAIN=""
   PORTAL_PROXY_PATH="/"
   HTTPS_PROXY_PATH="/meet"
@@ -194,7 +194,7 @@ collect_configuration() {
 
   if [[ "${USE_PROXY_YN,,}" == "y" || "${USE_PROXY_YN,,}" == "yes" ]]; then
     while true; do
-      prompt_value "9) Proxied Domain (دامنه‌ای که به این سرور پروکسی شده، مثلاً meet.starly.me)" "" REDIRECT_DOMAIN
+      prompt_value "9) Proxied Domain (e.g. meet.example.com)" "" REDIRECT_DOMAIN
       REDIRECT_DOMAIN="${REDIRECT_DOMAIN#https://}"
       REDIRECT_DOMAIN="${REDIRECT_DOMAIN#http://}"
       REDIRECT_DOMAIN="${REDIRECT_DOMAIN%%/}"
@@ -205,13 +205,13 @@ collect_configuration() {
 
     printf "\n${C_BOLD}  [ Per-Port Proxy Paths on https://${REDIRECT_DOMAIN} ]${C_RESET}\n"
     printf "  Assign a distinct URL path for each port on your single domain (or type 'none' to skip HTTP):\n"
-    prompt_value "  9a) Portal Panel Proxy Path (مسیر پنل و صفحه اصلی، مثلاً / یا /portal)" "/" PORTAL_PROXY_PATH
+    prompt_value "  9a) Portal Panel Proxy Path (e.g. / or /portal)" "/" PORTAL_PROXY_PATH
     PORTAL_PROXY_PATH="$(normalize_proxy_path "${PORTAL_PROXY_PATH}" "/")"
 
     local default_https_path="/meet"
     [[ "${PORTAL_PROXY_PATH}" != "/" ]] && default_https_path="/"
     while true; do
-      prompt_value "  9b) Meet HTTPS Proxy Path (مسیر اتاق‌های جلسه، مثلاً /meet)" "${default_https_path}" HTTPS_PROXY_PATH
+      prompt_value "  9b) Meet HTTPS Proxy Path (e.g. /meet)" "${default_https_path}" HTTPS_PROXY_PATH
       HTTPS_PROXY_PATH="$(normalize_proxy_path "${HTTPS_PROXY_PATH}" "${default_https_path}")"
       if [[ -n "${HTTPS_PROXY_PATH}" && "${HTTPS_PROXY_PATH}" != "${PORTAL_PROXY_PATH}" ]]; then
         break
@@ -219,23 +219,23 @@ collect_configuration() {
       warn "Meet HTTPS path cannot be empty or identical to Portal path ('${PORTAL_PROXY_PATH}') on the same domain."
     done
 
-    prompt_value "  9c) HTTP Port Proxy Path (مسیر پورت HTTP یا none برای غیرفعال)" "/http" HTTP_PROXY_PATH
+    prompt_value "  9c) HTTP Port Proxy Path (or 'none' to disable)" "/http" HTTP_PROXY_PATH
     HTTP_PROXY_PATH="$(normalize_proxy_path "${HTTP_PROXY_PATH}" "/http")"
 
-    prompt_value "  9d) JVB Media WebSocket Proxy Path (مسیر وب‌سوکت مدیا؛ UDP مستقیم روی IP است)" "/colibri-ws" JVB_PROXY_PATH
+    prompt_value "  9d) JVB Media WebSocket Proxy Path (UDP media connects directly to Server IP)" "/colibri-ws" JVB_PROXY_PATH
     JVB_PROXY_PATH="$(normalize_proxy_path "${JVB_PROXY_PATH}" "/colibri-ws")"
   else
     SSL_MODE="self-signed"
   fi
 
   while true; do
-    prompt_value "10) Custom HTTP Port (پورت HTTP)" "${DEFAULT_HTTP_PORT}" HTTP_PORT
+    prompt_value "10) Custom HTTP Port" "${DEFAULT_HTTP_PORT}" HTTP_PORT
     validate_port "${HTTP_PORT}" && break
     warn "Invalid port number (1-65535)."
   done
 
   while true; do
-    prompt_value "11) Custom HTTPS Port (پورت HTTPS)" "${DEFAULT_HTTPS_PORT}" HTTPS_PORT
+    prompt_value "11) Custom HTTPS Port" "${DEFAULT_HTTPS_PORT}" HTTPS_PORT
     if validate_port "${HTTPS_PORT}" && [[ "${HTTPS_PORT}" != "${HTTP_PORT}" ]]; then
       break
     fi
@@ -243,13 +243,13 @@ collect_configuration() {
   done
 
   while true; do
-    prompt_value "12) JVB Media UDP Port (پورت مدیا UDP)" "${DEFAULT_JVB_PORT}" JVB_PORT
+    prompt_value "12) JVB Media UDP Port" "${DEFAULT_JVB_PORT}" JVB_PORT
     validate_port "${JVB_PORT}" && break
     warn "Invalid UDP port."
   done
 
   while true; do
-    prompt_value "13) Portal Panel Port (پورت پنل و صفحه اصلی)" "${DEFAULT_PORTAL_PORT}" PORTAL_PORT
+    prompt_value "13) Portal Panel Port" "${DEFAULT_PORTAL_PORT}" PORTAL_PORT
     if validate_port "${PORTAL_PORT}" && [[ "${PORTAL_PORT}" != "${HTTP_PORT}" && "${PORTAL_PORT}" != "${HTTPS_PORT}" ]]; then
       break
     fi

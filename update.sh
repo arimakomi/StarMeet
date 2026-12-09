@@ -207,7 +207,7 @@ if [[ -f "${ENV_FILE}" ]]; then
   [[ -z "${DETECTED_SERVER_IP}" ]] && DETECTED_SERVER_IP="127.0.0.1"
 
   ensure_env_key "STARMEET_APP_NAME" "\"StarMeet\""
-  ensure_env_key "STARMEET_SUBTITLE" "\"پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا\""
+  ensure_env_key "STARMEET_SUBTITLE" "\"Secure self-hosted HD video conferencing\""
   ensure_env_key "STARMEET_PRIMARY_COLOR" "\"#2563EB\""
   ensure_env_key "STARMEET_THEME_MODE" "\"dark\""
   ensure_env_key "STARMEET_DEFAULT_LANG" "\"fa\""

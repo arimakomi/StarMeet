@@ -1737,7 +1737,12 @@ function generateInstallSh(config: StarMeetConfig): string {
   const repoFull = `${config.repoOwner}/${config.repoName}`;
   const palette = deriveBrandPalette(config.primaryColor);
   const defaultApp = sanitizeShellSingleQuote(config.appName.trim() || 'StarMeet');
-  const defaultSub = sanitizeShellSingleQuote(config.welcomeSubtitle.trim());
+  const rawSubtitle = config.welcomeSubtitle.trim();
+  const terminalSubtitle =
+    !rawSubtitle || /[\u0600-\u06FF]/.test(rawSubtitle)
+      ? 'Secure self-hosted HD video conferencing'
+      : rawSubtitle;
+  const defaultSub = sanitizeShellSingleQuote(terminalSubtitle);
   const defaultLogo = sanitizeShellSingleQuote(config.logoUrl.trim());
   const defaultDomain = sanitizeShellSingleQuote(config.domain.trim() || 'meet.example.com');
   const defaultEmail = sanitizeShellSingleQuote(config.adminEmail.trim() || 'admin@example.com');
@@ -1865,15 +1870,15 @@ collect_configuration() {
   printf "  Repo: https://github.com/${repoFull}\\n"
   printf "\${C_BOLD}====================================================\${C_RESET}\\n\\n"
 
-  prompt_value "1) Meet / Brand Name (اسم میت)" "\${DEFAULT_APP_NAME}" APP_NAME
-  prompt_value "2) Welcome Subtitle (توضیح صفحه ورود)" "\${DEFAULT_SUBTITLE}" WELCOME_SUBTITLE
-  prompt_value "3) Logo URL or local file path (آدرس یا مسیر لوگو)" "\${DEFAULT_LOGO_URL}" LOGO_SOURCE
+  prompt_value "1) Meet / Brand Name" "\${DEFAULT_APP_NAME}" APP_NAME
+  prompt_value "2) Welcome Subtitle" "\${DEFAULT_SUBTITLE}" WELCOME_SUBTITLE
+  prompt_value "3) Logo URL or local file path" "\${DEFAULT_LOGO_URL}" LOGO_SOURCE
 
   printf "\\nPrimary Color Presets:\\n"
   printf "  1) #2563EB (Cobalt Blue)   2) #059669 (Emerald)   3) #0284C7 (Sky)\\n"
   printf "  4) #E11D48 (Rose)          5) #D97706 (Amber)     6) #4F46E5 (Indigo)\\n"
   while true; do
-    prompt_value "4) Primary Color Hex or preset 1-6 (رنگ اصلی)" "\${DEFAULT_PRIMARY_COLOR}" COLOR_CHOICE
+    prompt_value "4) Primary Color Hex or preset 1-6" "\${DEFAULT_PRIMARY_COLOR}" COLOR_CHOICE
     case "\${COLOR_CHOICE}" in
       1) PRIMARY_COLOR="#2563EB"; break ;;
       2) PRIMARY_COLOR="#059669"; break ;;
@@ -1927,9 +1932,9 @@ collect_configuration() {
 
   prompt_value "5) Theme Mode [dark/light]" "\${DEFAULT_THEME_MODE}" THEME_MODE
   prompt_value "6) Default UI Language [fa/en]" "\${DEFAULT_LANG}" DEFAULT_LANG_VAL
-  prompt_value "7) Server Public IP (آی‌پی سرور — تشخیص خودکار؛ برای تایید Enter بزنید)" "\${DETECTED_IP}" SERVER_IP
+  prompt_value "7) Server Public IP (auto-detected; press Enter to confirm)" "\${DETECTED_IP}" SERVER_IP
 
-  prompt_value "8) Do you want to reverse-proxy StarMeet behind a domain? [y/n] (می‌خواهید روی دامنه پروکسی کنید؟ y=بله / n=خیر، فقط آی‌پی)" "n" USE_PROXY_YN
+  prompt_value "8) Do you want to reverse-proxy StarMeet behind a domain? [y/n] (y=Yes / n=No, IP only)" "n" USE_PROXY_YN
   REDIRECT_DOMAIN=""
   PORTAL_PROXY_PATH="/"
   HTTPS_PROXY_PATH="/meet"
@@ -1938,7 +1943,7 @@ collect_configuration() {
 
   if [[ "\${USE_PROXY_YN,,}" == "y" || "\${USE_PROXY_YN,,}" == "yes" ]]; then
     while true; do
-      prompt_value "9) Proxied Domain (دامنه‌ای که به این سرور پروکسی شده، مثلاً meet.starly.me)" "" REDIRECT_DOMAIN
+      prompt_value "9) Proxied Domain (e.g. meet.example.com)" "" REDIRECT_DOMAIN
       REDIRECT_DOMAIN="\${REDIRECT_DOMAIN#https://}"
       REDIRECT_DOMAIN="\${REDIRECT_DOMAIN#http://}"
       REDIRECT_DOMAIN="\${REDIRECT_DOMAIN%%/}"
@@ -1949,13 +1954,13 @@ collect_configuration() {
 
     printf "\\n\${C_BOLD}  [ Per-Port Proxy Paths on https://\${REDIRECT_DOMAIN} ]\${C_RESET}\\n"
     printf "  Assign a distinct URL path for each port on your single domain (or type 'none' to skip HTTP):\\n"
-    prompt_value "  9a) Portal Panel Proxy Path (مسیر پنل و صفحه اصلی، مثلاً / یا /portal)" "/" PORTAL_PROXY_PATH
+    prompt_value "  9a) Portal Panel Proxy Path (e.g. / or /portal)" "/" PORTAL_PROXY_PATH
     PORTAL_PROXY_PATH="$(normalize_proxy_path "\${PORTAL_PROXY_PATH}" "/")"
 
     local default_https_path="/meet"
     [[ "\${PORTAL_PROXY_PATH}" != "/" ]] && default_https_path="/"
     while true; do
-      prompt_value "  9b) Meet HTTPS Proxy Path (مسیر اتاق‌های جلسه، مثلاً /meet)" "\${default_https_path}" HTTPS_PROXY_PATH
+      prompt_value "  9b) Meet HTTPS Proxy Path (e.g. /meet)" "\${default_https_path}" HTTPS_PROXY_PATH
       HTTPS_PROXY_PATH="$(normalize_proxy_path "\${HTTPS_PROXY_PATH}" "\${default_https_path}")"
       if [[ -n "\${HTTPS_PROXY_PATH}" && "\${HTTPS_PROXY_PATH}" != "\${PORTAL_PROXY_PATH}" ]]; then
         break
@@ -1963,23 +1968,23 @@ collect_configuration() {
       warn "Meet HTTPS path cannot be empty or identical to Portal path ('\${PORTAL_PROXY_PATH}') on the same domain."
     done
 
-    prompt_value "  9c) HTTP Port Proxy Path (مسیر پورت HTTP یا none برای غیرفعال)" "/http" HTTP_PROXY_PATH
+    prompt_value "  9c) HTTP Port Proxy Path (or 'none' to disable)" "/http" HTTP_PROXY_PATH
     HTTP_PROXY_PATH="$(normalize_proxy_path "\${HTTP_PROXY_PATH}" "/http")"
 
-    prompt_value "  9d) JVB Media WebSocket Proxy Path (مسیر وب‌سوکت مدیا؛ UDP مستقیم روی IP است)" "/colibri-ws" JVB_PROXY_PATH
+    prompt_value "  9d) JVB Media WebSocket Proxy Path (UDP media connects directly to Server IP)" "/colibri-ws" JVB_PROXY_PATH
     JVB_PROXY_PATH="$(normalize_proxy_path "\${JVB_PROXY_PATH}" "/colibri-ws")"
   else
     SSL_MODE="self-signed"
   fi
 
   while true; do
-    prompt_value "10) Custom HTTP Port (پورت HTTP)" "\${DEFAULT_HTTP_PORT}" HTTP_PORT
+    prompt_value "10) Custom HTTP Port" "\${DEFAULT_HTTP_PORT}" HTTP_PORT
     validate_port "\${HTTP_PORT}" && break
     warn "Invalid port number (1-65535)."
   done
 
   while true; do
-    prompt_value "11) Custom HTTPS Port (پورت HTTPS)" "\${DEFAULT_HTTPS_PORT}" HTTPS_PORT
+    prompt_value "11) Custom HTTPS Port" "\${DEFAULT_HTTPS_PORT}" HTTPS_PORT
     if validate_port "\${HTTPS_PORT}" && [[ "\${HTTPS_PORT}" != "\${HTTP_PORT}" ]]; then
       break
     fi
@@ -1987,13 +1992,13 @@ collect_configuration() {
   done
 
   while true; do
-    prompt_value "12) JVB Media UDP Port (پورت مدیا UDP)" "\${DEFAULT_JVB_PORT}" JVB_PORT
+    prompt_value "12) JVB Media UDP Port" "\${DEFAULT_JVB_PORT}" JVB_PORT
     validate_port "\${JVB_PORT}" && break
     warn "Invalid UDP port."
   done
 
   while true; do
-    prompt_value "13) Portal Panel Port (پورت پنل و صفحه اصلی)" "\${DEFAULT_PORTAL_PORT}" PORTAL_PORT
+    prompt_value "13) Portal Panel Port" "\${DEFAULT_PORTAL_PORT}" PORTAL_PORT
     if validate_port "\${PORTAL_PORT}" && [[ "\${PORTAL_PORT}" != "\${HTTP_PORT}" && "\${PORTAL_PORT}" != "\${HTTPS_PORT}" ]]; then
       break
     fi
@@ -2629,11 +2634,11 @@ print_links_banner() {
     [[ "\${p_portal}" != "/" ]] && ps_portal="\${p_portal}"
     [[ "\${p_https}" != "/" ]] && ps_https="\${p_https}"
 
-    printf "\\n\${C_AMBER}\${C_BOLD}  [1] DNS Record (تنظیم DNS دامنه)\${C_RESET}\\n"
+    printf "\\n\${C_AMBER}\${C_BOLD}  [1] DNS Record\${C_RESET}\\n"
     printf "      Type: \${C_BOLD}A\${C_RESET}   |   Host: \${C_BOLD}%s\${C_RESET}   |   Target: \${C_BOLD}%s\${C_RESET}\\n" "\${dom}" "\${host_ip}"
 
     printf "\\n\${C_AMBER}\${C_BOLD}  [2] Reverse Proxy Path Rules for https://%s\${C_RESET}\\n" "\${dom}"
-    printf "      (برای Nginx / Nginx Proxy Manager / Caddy / Cloudflare / پنل پروکسی)\\n"
+    printf "      (For Nginx / Nginx Proxy Manager / Caddy / Cloudflare / Reverse Proxy)\\n"
     printf "      ┌──────────────────────────────────────────────────────────────────┐\\n"
     printf "      │ 1) Portal Panel  -> Path: \${C_BOLD}%-13s\${C_RESET} => \${C_GREEN}http://127.0.0.1:%s\${C_RESET}\\n" "\${p_portal}" "\${port_portal}"
     printf "      │    URL: https://%s%s   | WebSockets: ON (Auto-bridges Jitsi /libs)\\n" "\${dom}" "\${ps_portal:-/}"
@@ -2655,10 +2660,10 @@ print_links_banner() {
     fi
     printf "      └──────────────────────────────────────────────────────────────────┘\\n"
 
-    printf "\\n\${C_AMBER}\${C_BOLD}  [3] Required UDP Media Port (فایروال — ضروری برای تصویر و صدا)\${C_RESET}\\n"
+    printf "\\n\${C_AMBER}\${C_BOLD}  [3] Required UDP Media Port (Firewall - required for video & audio)\${C_RESET}\\n"
     printf "      Open \${C_BOLD}%s/udp\${C_RESET} directly on \${C_BOLD}%s\${C_RESET} (UDP cannot be HTTP-proxied)\\n" "\${JVB_PORT}" "\${host_ip}"
 
-    printf "\\n\${C_AMBER}\${C_BOLD}  [4] Activate Ready Nginx Config (نصب سریع روی Nginx)\${C_RESET}\\n"
+    printf "\\n\${C_AMBER}\${C_BOLD}  [4] Activate Ready Nginx Config\${C_RESET}\\n"
     printf "      sudo ln -sf %s/nginx/starmeet-proxy.conf /etc/nginx/sites-enabled/starmeet.conf\\n" "\${INSTALL_DIR}"
     printf "      sudo nginx -t && sudo systemctl reload nginx\\n"
     printf "      \${C_DIM}Full Nginx / Caddy / NPM copy-paste guide: run 'starmeet guide'\${C_RESET}\\n"
@@ -2667,14 +2672,14 @@ print_links_banner() {
     printf "      Portal: http://%s:%s | Meet: %s | HTTP: %s\\n" "\${host_ip}" "\${port_portal}" "\${direct_https_url}" "\${http_url}"
     printf "      Admin:  %s | DB: %s/data/starmeet.db\\n" "\${admin_url}" "\${INSTALL_DIR}"
   else
-    printf "\\n\${C_AMBER}\${C_BOLD}  [1] Direct IP Connection URLs (اتصال مستقیم با آی‌پی)\${C_RESET}\\n"
-    printf "      • Portal Panel (صفحه اصلی و پنل):  \${C_BOLD}http://%s:%s\${C_RESET}\\n" "\${host_ip}" "\${port_portal}"
-    printf "      • Meet Rooms   (اتاق‌های جلسه):    \${C_BOLD}%s\${C_RESET}\\n" "\${direct_https_url}"
-    printf "      • Admin Panel  (پنل سریع جیتسی):   \${C_BOLD}%s\${C_RESET}\\n" "\${admin_url}"
+    printf "\\n\${C_AMBER}\${C_BOLD}  [1] Direct IP Connection URLs\${C_RESET}\\n"
+    printf "      • Portal Panel (Home & Panel):      \${C_BOLD}http://%s:%s\${C_RESET}\\n" "\${host_ip}" "\${port_portal}"
+    printf "      • Meet Rooms   (Video Rooms):       \${C_BOLD}%s\${C_RESET}\\n" "\${direct_https_url}"
+    printf "      • Admin Panel  (Quick Jitsi Admin): \${C_BOLD}%s\${C_RESET}\\n" "\${admin_url}"
     printf "      • HTTP Port:                        %s\\n" "\${http_url}"
     printf "      • Media UDP:                        %s:%s/udp\\n" "\${host_ip}" "\${JVB_PORT}"
 
-    printf "\\n\${C_AMBER}\${C_BOLD}  [2] Required Firewall Ports (پورت‌های ضروری فایروال)\${C_RESET}\\n"
+    printf "\\n\${C_AMBER}\${C_BOLD}  [2] Required Firewall Ports\${C_RESET}\\n"
     printf "      TCP: \${C_BOLD}%s, %s, %s\${C_RESET}   |   UDP: \${C_BOLD}%s\${C_RESET}\\n" "\${port_portal}" "\${HTTPS_PORT}" "\${HTTP_PORT}" "\${JVB_PORT}"
     printf "      DB:  %s/data/starmeet.db\\n" "\${INSTALL_DIR}"
     printf "      \${C_DIM}Want to connect a domain with per-port proxy paths? Run 'starmeet edit proxy'\${C_RESET}\\n"
@@ -3111,16 +3116,16 @@ cmd_edit_domain() {
       new_redirect=""
     fi
   else
-    read_tty "1) Server Public IP (آی‌پی سرور — Enter برای \${detected_ip}): " new_ip
+    read_tty "1) Server Public IP (press Enter for \${detected_ip}): " new_ip
     new_ip="\${new_ip:-\${detected_ip}}"
 
-    read_tty "2) Do you want to proxy ALL StarMeet ports behind a domain? [y/n] (پروکسی روی دامنه؟ y=بله / n=خیر، فقط آی‌پی) [\${default_proxy_yn}]: " proxy_yn
+    read_tty "2) Do you want to proxy ALL StarMeet ports behind a domain? [y/n] (y=Yes / n=No, IP only) [\${default_proxy_yn}]: " proxy_yn
     proxy_yn="\${proxy_yn:-\${default_proxy_yn}}"
 
     new_redirect=""
     if [[ "\${proxy_yn,,}" == "y" || "\${proxy_yn,,}" == "yes" ]]; then
       while true; do
-        read_tty "3) Proxied Domain (دامنه‌ای که به این سرور پروکسی شده، مثلاً meet.starly.me) [\${current_redirect}]: " new_redirect
+        read_tty "3) Proxied Domain (e.g. meet.example.com) [\${current_redirect}]: " new_redirect
         new_redirect="\${new_redirect:-\${current_redirect}}"
         new_redirect="\${new_redirect#https://}"
         new_redirect="\${new_redirect#http://}"
@@ -3130,13 +3135,13 @@ cmd_edit_domain() {
       done
 
       printf "\\n\${C_BOLD}  [ Per-Port Proxy Paths on https://\${new_redirect} ]\${C_RESET}\\n"
-      read_tty "  4a) Portal Panel Path (پورت \${PORTAL_PORT:-3080}) [\${cur_portal_path}]: " new_portal_path
+      read_tty "  4a) Portal Panel Path (Port \${PORTAL_PORT:-3080}) [\${cur_portal_path}]: " new_portal_path
       new_portal_path="$(normalize_proxy_path "\${new_portal_path:-\${cur_portal_path}}" "/")"
 
       local suggested_https="\${cur_https_path}"
       [[ "\${suggested_https}" == "\${new_portal_path}" ]] && suggested_https="/meet"
       while true; do
-        read_tty "  4b) Meet HTTPS Path (پورت \${HTTPS_PORT}) [\${suggested_https}]: " new_https_path
+        read_tty "  4b) Meet HTTPS Path (Port \${HTTPS_PORT}) [\${suggested_https}]: " new_https_path
         new_https_path="$(normalize_proxy_path "\${new_https_path:-\${suggested_https}}" "/meet")"
         if [[ -n "\${new_https_path}" && "\${new_https_path}" != "\${new_portal_path}" ]]; then
           break
@@ -3144,14 +3149,14 @@ cmd_edit_domain() {
         warn "Meet HTTPS path cannot be empty or identical to Portal path ('\${new_portal_path}')."
       done
 
-      read_tty "  4c) HTTP Port Path (پورت \${HTTP_PORT} — یا none برای غیرفعال) [\${cur_http_path:-none}]: " new_http_path
+      read_tty "  4c) HTTP Port Path (Port \${HTTP_PORT} - or 'none' to disable) [\${cur_http_path:-none}]: " new_http_path
       if [[ -z "\${new_http_path}" ]]; then
         new_http_path="\${cur_http_path}"
       else
         new_http_path="$(normalize_proxy_path "\${new_http_path}" "")"
       fi
 
-      read_tty "  4d) JVB Media WebSocket Path (پورت \${JVB_PORT}) [\${cur_jvb_path}]: " new_jvb_path
+      read_tty "  4d) JVB Media WebSocket Path (Port \${JVB_PORT}) [\${cur_jvb_path}]: " new_jvb_path
       new_jvb_path="$(normalize_proxy_path "\${new_jvb_path:-\${cur_jvb_path}}" "/colibri-ws")"
     fi
   fi
@@ -4514,7 +4519,7 @@ if [[ -f "\${ENV_FILE}" ]]; then
   [[ -z "\${DETECTED_SERVER_IP}" ]] && DETECTED_SERVER_IP="127.0.0.1"
 
   ensure_env_key "STARMEET_APP_NAME" "\\"${sanitizeEnvValue(config.appName)}\\""
-  ensure_env_key "STARMEET_SUBTITLE" "\\"${sanitizeEnvValue(config.welcomeSubtitle)}\\""
+  ensure_env_key "STARMEET_SUBTITLE" "\\"${sanitizeEnvValue(/[\u0600-\u06FF]/.test(config.welcomeSubtitle) ? 'Secure self-hosted HD video conferencing' : config.welcomeSubtitle)}\\""
   ensure_env_key "STARMEET_PRIMARY_COLOR" "\\"${palette.base}\\""
   ensure_env_key "STARMEET_THEME_MODE" "\\"${config.themeMode}\\""
   ensure_env_key "STARMEET_DEFAULT_LANG" "\\"${config.defaultLanguage}\\""

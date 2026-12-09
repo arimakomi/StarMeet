@@ -796,5 +796,40 @@ test('direct Meet access and arbitrary uncreated room URLs are blocked across Po
   assert.ok(updateSh.includes('--force-recreate --no-deps web portal'));
 });
 
+test('all terminal scripts, installer prompts, and CLI output are strictly English with zero Persian text', () => {
+  const files = generateRepositoryFiles(DEFAULT_CONFIG);
+  const byPath = new Map(files.map((f) => [f.path, f]));
+  const persianRe = /[\u0600-\u06FF]/;
+
+  // Standalone terminal scripts must contain zero Persian characters anywhere
+  for (const scriptPath of [
+    'update.sh',
+    'upgrade.sh',
+    'uninstall.sh',
+    'scripts/backup.sh',
+    'scripts/init-db.sh',
+    'scripts/resize-logo.sh',
+    'scripts/ssl-setup.sh',
+  ]) {
+    const content = byPath.get(scriptPath)!.content;
+    assert.equal(persianRe.test(content), false, `${scriptPath} must not contain Persian characters`);
+  }
+
+  // In install.sh and bin/starmeet, strip embedded browser heredocs (custom.css & admin.html)
+  // and verify all shell/terminal code, prompts, defaults, and banners are 100% English
+  for (const scriptPath of ['install.sh', 'bin/starmeet']) {
+    const content = byPath.get(scriptPath)!.content;
+    const withoutBrowserHeredocs = content
+      .replace(/cat >> "\$\{INSTALL_DIR\}\/branding\/custom\.css" <<'STARMEET_CUSTOM_CSS'[\s\S]*?STARMEET_CUSTOM_CSS/g, '')
+      .replace(/cat > "\$\{INSTALL_DIR\}\/branding\/admin\.html" <<EOF[\s\S]*?\nEOF/g, '');
+    assert.equal(
+      persianRe.test(withoutBrowserHeredocs),
+      false,
+      `${scriptPath} terminal prompts/output must be strictly English`,
+    );
+  }
+});
+
+
 
 
