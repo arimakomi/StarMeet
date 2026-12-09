@@ -958,8 +958,9 @@ button[class*="danger"] svg path {
   color: #FFFFFF !important;
 }
 
-[class*="avatar"],
-[class*="Avatar"] {
+.avatar,
+[class*="avatar"]:not([class*="container"]):not([class*="Container"]):not([class*="wrapper"]):not([class*="Wrapper"]),
+[class*="Avatar"]:not([class*="container"]):not([class*="Container"]):not([class*="wrapper"]):not([class*="Wrapper"]) {
   border: 2px solid var(--starmeet-ink) !important;
   overflow: hidden !important;
 }
@@ -972,7 +973,10 @@ img[class*="Avatar"] {
   height: 100% !important;
   object-fit: cover !important;
   display: block !important;
+  opacity: 1 !important;
+  visibility: visible !important;
   background: transparent !important;
+  border: none !important;
 }
 
 [class*="avatar"] text,

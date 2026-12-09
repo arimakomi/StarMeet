@@ -512,10 +512,50 @@ function proxyHttpToJitsiWeb(req, res, upstreamPath) {
   req.pipe(upstreamReq);
 }
 
+function isAuthorizedRoomSlug(rawSlug) {
+  const slug = String(rawSlug || '').trim().toLowerCase();
+  if (!slug || slug.length > 80 || !/^[a-z0-9_-]+$/.test(slug)) return false;
+  const inRooms = db.prepare('SELECT 1 AS ok FROM rooms WHERE LOWER(slug) = ? LIMIT 1').get(slug);
+  if (inRooms) return true;
+  const inMeetings = db.prepare('SELECT 1 AS ok FROM meetings WHERE LOWER(room_slug) = ? LIMIT 1').get(slug);
+  return Boolean(inMeetings);
+}
+
+function getPortalRedirectUrl(blockedDirect) {
+  const base = PORTAL_PROXY_PATH && PORTAL_PROXY_PATH !== '/' ? PORTAL_PROXY_PATH : '/';
+  if (!blockedDirect) return base;
+  return (base === '/' ? '/' : base + '/') + '?blocked=direct';
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const parsedUrl = new URL(req.url || '/', 'http://localhost');
     const rawPathname = parsedUrl.pathname;
+
+    // Block direct access to Jitsi Meet welcome page and arbitrary uncreated rooms
+    // Rooms must be created via the Portal main page or User Panel; valid invite links work for all guests
+    if (HTTPS_PROXY_PATH && HTTPS_PROXY_PATH !== '/' && HTTPS_PROXY_PATH !== PORTAL_PROXY_PATH) {
+      if (rawPathname === HTTPS_PROXY_PATH || rawPathname === HTTPS_PROXY_PATH + '/') {
+        res.writeHead(302, { Location: getPortalRedirectUrl(true), 'Cache-Control': 'no-store' });
+        res.end();
+        return;
+      }
+      if (rawPathname.startsWith(HTTPS_PROXY_PATH + '/')) {
+        const subPath = rawPathname.slice(HTTPS_PROXY_PATH.length);
+        const isKnownAsset =
+          JITSI_ROOT_EXACT.has(subPath) ||
+          JITSI_ROOT_PREFIXES.some((p) => subPath.startsWith(p)) ||
+          subPath.includes('.');
+        if (!isKnownAsset) {
+          const slugMatch = subPath.match(/^\\/([a-zA-Z0-9_-]{1,80})\\/?$/);
+          if (slugMatch && !isAuthorizedRoomSlug(slugMatch[1])) {
+            res.writeHead(302, { Location: getPortalRedirectUrl(true), 'Cache-Control': 'no-store' });
+            res.end();
+            return;
+          }
+        }
+      }
+    }
 
     // Transparently bridge Jitsi root-relative assets (/libs, /css, /http-bind, etc.) to internal Jitsi web container
     // Prevents "Missing /libs/lib-jitsi-meet.min.js" when Meet is reverse-proxied under a subpath like /q or /meet
@@ -671,9 +711,60 @@ const server = http.createServer(async (req, res) => {
         'Cache-Control': 'public, max-age=31536000, immutable',
         'X-Content-Type-Options': 'nosniff',
         'Cross-Origin-Resource-Policy': 'cross-origin',
+        'Access-Control-Allow-Origin': '*',
       });
       fs.createReadStream(resolved).pipe(res);
       return;
+    }
+
+    // Public Room Existence Check (used by Jitsi Meet to block arbitrary direct room URLs)
+    if (method === 'GET' && pathname === '/api/rooms/check') {
+      const slugParam = String(parsedUrl.searchParams.get('slug') || '').trim();
+      const exists = isAuthorizedRoomSlug(slugParam);
+      return sendJson(res, 200, { exists, slug: slugParam.toLowerCase() }, { 'Cache-Control': 'no-store' });
+    }
+
+    // Quick Room Registration from Main Homepage (ensures rooms are created only through Portal)
+    if (method === 'POST' && pathname === '/api/rooms/quick') {
+      if (!isSameOriginMutation(req)) {
+        return sendJson(res, 403, { error: 'درخواست نامعتبر (Origin mismatch).' });
+      }
+      const body = await readJsonBody(req);
+      const RESERVED_SLUGS = new Set([
+        'libs', 'css', 'images', 'static', 'fonts', 'lang', 'sounds', 'about', 'admin',
+        'api', 'http-bind', 'xmpp-websocket', 'colibri-ws', '_unlock',
+      ]);
+      const slug = sanitizeSlug(body.slug || body.title);
+      if (RESERVED_SLUGS.has(slug)) {
+        return sendJson(res, 400, { error: 'این شناسه اتاق رزرو شده است؛ نام دیگری انتخاب کنید.' });
+      }
+      const ctx = getAuthContext(req);
+      const cleanTitle = String(body.title || slug).trim().slice(0, 80) || slug;
+      const cleanDisplayName =
+        String((ctx && ctx.user && ctx.user.full_name) || body.displayName || 'میزبان جلسه').trim().slice(0, 60) ||
+        'میزبان جلسه';
+      const existing = db.prepare('SELECT id, slug FROM rooms WHERE LOWER(slug) = ?').get(slug.toLowerCase());
+      if (!existing) {
+        const settings = getSettingsMap();
+        const id = makeId('room');
+        const now = new Date().toISOString();
+        db.prepare(
+          \`INSERT OR IGNORE INTO rooms (id, slug, title, owner_id, owner_name, lobby_enabled, has_passcode, passcode_hint, max_participants, is_permanent, sessions_count, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 0, '', 50, 0, 1, ?)\`
+        ).run(
+          id,
+          slug,
+          cleanTitle,
+          ctx && ctx.user ? ctx.user.id : 'guest',
+          cleanDisplayName,
+          settings.default_lobby === '0' ? 0 : 1,
+          now
+        );
+        addLog(cleanDisplayName, 'شروع اتاق از صفحه اصلی', cleanTitle + ' (/' + slug + ')', 'room');
+      } else {
+        db.prepare('UPDATE rooms SET sessions_count = sessions_count + 1 WHERE id = ?').run(existing.id);
+      }
+      return sendJson(res, 200, { ok: true, slug });
     }
 
     if (method === 'GET' && pathname === '/api/auth/me') {
@@ -1124,6 +1215,12 @@ export function generatePortalIndexHtml(config: StarMeetConfig): string {
   <main class="wrap" style="padding-top: 32px; padding-bottom: 56px;">
     <!-- END-USER VIDEO CONFERENCING LANDING VIEW -->
     <section id="landingView">
+      <div id="directBlockedNotice" class="nb-card hidden" style="padding: 14px 18px; margin-bottom: 18px; background: var(--yellow); display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+        <div style="font-size: 13px; font-weight: 800;">
+          دسترسی مستقیم به صفحه میت غیرفعال است. برای ساخت و شروع اتاق جلسه، فقط از کادر زیر یا پنل کاربری استفاده کنید.
+        </div>
+        <button id="dismissBlockedNoticeBtn" class="nb-btn" type="button" style="padding: 6px 12px; font-size: 12px;">متوجه شدم</button>
+      </div>
       <!-- SECTION 1: HERO & INSTANT ROOM LAUNCHER -->
       <div class="grid-2">
         <div class="nb-card" style="padding: 32px; display: flex; flex-direction: column; justify-content: space-between; gap: 22px;">
@@ -1477,13 +1574,19 @@ export function generatePortalIndexHtml(config: StarMeetConfig): string {
         return '';
       }
 
+      function isProxiedHostMode() {
+        const host = window.location.hostname || bootstrap.serverIp || '127.0.0.1';
+        const proxiedDomain = String(bootstrap.redirectDomain || '').trim().toLowerCase();
+        return Boolean(
+          (proxiedDomain && host.toLowerCase() === proxiedDomain) ||
+          (bootstrap.sslMode === 'reverse-proxy' && !window.location.port)
+        );
+      }
+
       function getDynamicMeetBaseUrl() {
         const host = window.location.hostname || bootstrap.serverIp || '127.0.0.1';
         const httpsPort = Number(bootstrap.httpsPort || 8443);
-        const proxiedDomain = String(bootstrap.redirectDomain || '').trim().toLowerCase();
-        const isProxiedHost =
-          (proxiedDomain && host.toLowerCase() === proxiedDomain) ||
-          (bootstrap.sslMode === 'reverse-proxy' && !window.location.port);
+        const isProxiedHost = isProxiedHostMode();
         if (isProxiedHost) {
           const rawHttpsPath = String((bootstrap.proxyPaths && bootstrap.proxyPaths.https) || '/').trim();
           const httpsSuffix = rawHttpsPath && rawHttpsPath !== '/' ? '/' + rawHttpsPath.replace(/^\\/+|\\/+$/g, '') : '';
@@ -1514,7 +1617,11 @@ export function generatePortalIndexHtml(config: StarMeetConfig): string {
 
       function getMeetAvatarUrl(user) {
         if (!user || !user.avatarFile) return null;
-        return getDynamicMeetBaseUrl() + '/images/avatars/' + encodeURIComponent(user.avatarFile);
+        const encoded = encodeURIComponent(user.avatarFile);
+        if (isProxiedHostMode()) {
+          return window.location.origin + getPortalApiBase() + '/api/avatars/' + encoded;
+        }
+        return getDynamicMeetBaseUrl() + '/images/avatars/' + encoded;
       }
 
       function buildSyncedMeetUrl(slug, title, displayName) {
@@ -1834,6 +1941,18 @@ export function generatePortalIndexHtml(config: StarMeetConfig): string {
 
       async function init() {
         try {
+          const qs = new URLSearchParams(window.location.search);
+          if (qs.get('blocked') === 'direct') {
+            const notice = $('directBlockedNotice');
+            if (notice) notice.classList.remove('hidden');
+            if (window.history && window.history.replaceState) {
+              qs.delete('blocked');
+              const cleanQs = qs.toString();
+              window.history.replaceState({}, '', window.location.pathname + (cleanQs ? '?' + cleanQs : '') + window.location.hash);
+            }
+          }
+        } catch {}
+        try {
           bootstrap = await api('/api/bootstrap');
           $('brandTitle').textContent = bootstrap.appName;
           $('footerBrand').textContent = bootstrap.appName;
@@ -1847,6 +1966,10 @@ export function generatePortalIndexHtml(config: StarMeetConfig): string {
             await loadPanelData();
           }
         } catch {}
+      }
+
+      if ($('dismissBlockedNoticeBtn')) {
+        $('dismissBlockedNoticeBtn').onclick = () => $('directBlockedNotice').classList.add('hidden');
       }
 
       $('brandTitle').onclick = () => showView('landing');
@@ -1884,17 +2007,37 @@ export function generatePortalIndexHtml(config: StarMeetConfig): string {
         refreshHeroPreview();
       };
 
-      $('copyQuickLinkBtn').onclick = () => {
-        const url = getDynamicMeetBaseUrl() + '/' + sanitizeClientSlug($('quickRoomInput').value);
+      async function registerQuickRoomOnServer(slug, title, displayName) {
+        try {
+          await api('/api/rooms/quick', {
+            method: 'POST',
+            body: JSON.stringify({ slug, title, displayName }),
+          });
+        } catch {}
+      }
+
+      $('copyQuickLinkBtn').onclick = async () => {
+        const slug = sanitizeClientSlug($('quickRoomInput').value);
+        const title = ($('quickTitleInput').value || slug).trim();
+        const displayName = ($('quickDisplayName').value || (currentUser && currentUser.fullName) || 'میزبان جلسه').trim();
+        await registerQuickRoomOnServer(slug, title, displayName);
+        const url = getDynamicMeetBaseUrl() + '/' + slug;
         navigator.clipboard && navigator.clipboard.writeText(url);
         $('copyQuickLinkBtn').textContent = 'کپی شد';
         setTimeout(() => { $('copyQuickLinkBtn').textContent = 'کپی لینک دعوت'; }, 1600);
       };
 
-      $('quickJoinBtn').onclick = () => {
+      $('quickJoinBtn').onclick = async () => {
         const slug = sanitizeClientSlug($('quickRoomInput').value);
         const title = ($('quickTitleInput').value || slug).trim();
         const displayName = ($('quickDisplayName').value || (currentUser && currentUser.fullName) || 'میزبان جلسه').trim();
+        const btn = $('quickJoinBtn');
+        const prevText = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'در حال آماده‌سازی اتاق...';
+        await registerQuickRoomOnServer(slug, title, displayName);
+        btn.disabled = false;
+        btn.textContent = prevText;
         window.location.href = buildSyncedMeetUrl(slug, title, displayName);
       };
 

@@ -1094,8 +1094,9 @@ button[class*="danger"] svg path {
   color: #FFFFFF !important;
 }
 
-[class*="avatar"],
-[class*="Avatar"] {
+.avatar,
+[class*="avatar"]:not([class*="container"]):not([class*="Container"]):not([class*="wrapper"]):not([class*="Wrapper"]),
+[class*="Avatar"]:not([class*="container"]):not([class*="Container"]):not([class*="wrapper"]):not([class*="Wrapper"]) {
   border: 2px solid var(--starmeet-ink) !important;
   overflow: hidden !important;
 }
@@ -1108,7 +1109,10 @@ img[class*="Avatar"] {
   height: 100% !important;
   object-fit: cover !important;
   display: block !important;
+  opacity: 1 !important;
+  visibility: visible !important;
   background: transparent !important;
+  border: none !important;
 }
 
 [class*="avatar"] text,
@@ -1170,9 +1174,103 @@ textarea:focus-visible {
 export function buildJitsiHeadScript(): string {
   return `<script>
   (function () {
-    var brand = window.__STARMEET_BRAND__ || { name: 'StarMeet', sub: '' };
+    var brand = window.__STARMEET_BRAND__ || { name: 'StarMeet', sub: '', portalPath: '/', meetPath: '', portalPort: 3080 };
     var brandName = brand.name || 'StarMeet';
     var brandSub = brand.sub || '';
+    var brandPortalPath = (brand.portalPath && brand.portalPath !== '/')
+      ? '/' + String(brand.portalPath).replace(/^\\/+|\\/+$/g, '')
+      : '';
+    var brandMeetPath = (brand.meetPath && brand.meetPath !== '/')
+      ? '/' + String(brand.meetPath).replace(/^\\/+|\\/+$/g, '')
+      : '';
+    var brandPortalPort = Number(brand.portalPort) || 3080;
+
+    // ------------------------------------------------------------------------
+    // StarMeet Direct Meet Access & Room Creation Gate
+    // Blocks direct visits to Meet root (/q, /) and uncreated room URLs.
+    // Rooms can only be created from the Portal homepage or User Panel.
+    // ------------------------------------------------------------------------
+    function getPortalBaseUrl() {
+      if (!window.location.port) {
+        return window.location.origin + brandPortalPath;
+      }
+      return 'http://' + window.location.hostname + ':' + brandPortalPort + brandPortalPath;
+    }
+
+    function getPortalHomeUrl(blockedDirect) {
+      var base = getPortalBaseUrl().replace(/\\/+$/, '');
+      if (!blockedDirect) return base + '/';
+      return base + '/?blocked=direct';
+    }
+
+    function extractRoomInfo() {
+      var rawPath = (window.location.pathname || '/').replace(/\\/+$/, '') || '/';
+      if (rawPath === '/' || (brandMeetPath && rawPath === brandMeetPath)) {
+        return { isRoot: true, slug: '' };
+      }
+      var rel = rawPath;
+      if (brandMeetPath && rawPath.indexOf(brandMeetPath + '/') === 0) {
+        rel = rawPath.slice(brandMeetPath.length);
+      }
+      if (/^\\/(admin|static|about|libs|css|images|fonts|lang|sounds)(\\/|$)/i.test(rel) || rel.indexOf('.') !== -1) {
+        return { isRoot: false, slug: '' };
+      }
+      var seg = rel.replace(/^\\/+/, '').split('/')[0] || '';
+      return { isRoot: false, slug: seg };
+    }
+
+    var directGateRedirecting = false;
+    function redirectToPortal(blockedDirect) {
+      if (directGateRedirecting) return;
+      directGateRedirecting = true;
+      try {
+        window.location.replace(getPortalHomeUrl(blockedDirect));
+      } catch (_e) {
+        window.location.href = getPortalHomeUrl(blockedDirect);
+      }
+    }
+
+    function enforceDirectAccessGate() {
+      var info = extractRoomInfo();
+      if (info.isRoot) {
+        redirectToPortal(true);
+        return;
+      }
+      if (info.slug && !window.location.port && typeof window.fetch === 'function') {
+        var revealTimer = null;
+        try {
+          document.documentElement.style.visibility = 'hidden';
+          revealTimer = setTimeout(function () {
+            document.documentElement.style.visibility = '';
+          }, 1500);
+        } catch (_e) {}
+        var checkUrl = getPortalBaseUrl() + '/api/rooms/check?slug=' + encodeURIComponent(info.slug);
+        window.fetch(checkUrl, { credentials: 'same-origin', cache: 'no-store' })
+          .then(function (res) { return res.ok ? res.json() : null; })
+          .then(function (data) {
+            if (revealTimer) clearTimeout(revealTimer);
+            if (data && data.exists === false) {
+              redirectToPortal(true);
+              return;
+            }
+            document.documentElement.style.visibility = '';
+          })
+          .catch(function () {
+            if (revealTimer) clearTimeout(revealTimer);
+            document.documentElement.style.visibility = '';
+          });
+      }
+    }
+
+    function guardWelcomeRedirect() {
+      if (directGateRedirecting) return;
+      var info = extractRoomInfo();
+      if (info.isRoot || document.querySelector('body.welcome-page, .welcome .header, .welcome-page')) {
+        redirectToPortal(false);
+      }
+    }
+
+    enforceDirectAccessGate();
 
     function applyBrand() {
       if (document.title !== brandName) document.title = brandName;
@@ -1480,22 +1578,50 @@ export function buildJitsiHeadScript(): string {
     }
 
     function probeAvatarFallback(urlVal) {
-      if (avatarFallbackChecked || !urlVal || urlVal.indexOf('/images/avatars/') === -1) return;
+      if (avatarFallbackChecked || !urlVal) return;
+      var filePart = '';
+      var isApiUrl = urlVal.indexOf('/api/avatars/') !== -1;
+      var isImgUrl = urlVal.indexOf('/images/avatars/') !== -1;
+      if (!isApiUrl && !isImgUrl) return;
       avatarFallbackChecked = true;
-      try {
-        var filePart = urlVal.split('/images/avatars/')[1];
-        if (!filePart) return;
-        var probe = new Image();
-        probe.onerror = function () {
-          var alt = sanitizeAvatarUrl(window.location.origin + '/api/avatars/' + filePart);
-          if (alt && alt !== targetAvatarUrl) {
-            targetAvatarUrl = alt;
-            lastBroadcastAvatar = null;
-            persistJitsiAvatarSetting(targetAvatarUrl);
-            syncUserAvatar();
-          }
+      filePart = isApiUrl ? urlVal.split('/api/avatars/')[1] : urlVal.split('/images/avatars/')[1];
+      if (!filePart) return;
+
+      var candidates = [];
+      if (isApiUrl) {
+        if (brandMeetPath) candidates.push(window.location.origin + brandMeetPath + '/images/avatars/' + filePart);
+        candidates.push(window.location.origin + '/images/avatars/' + filePart);
+      } else {
+        if (!window.location.port) candidates.push(getPortalBaseUrl() + '/api/avatars/' + filePart);
+        candidates.push(window.location.origin + '/images/avatars/' + filePart);
+      }
+
+      function tryCandidate(idx) {
+        if (idx >= candidates.length) return;
+        var nextCandidate = sanitizeAvatarUrl(candidates[idx]);
+        if (!nextCandidate || nextCandidate === targetAvatarUrl) {
+          tryCandidate(idx + 1);
+          return;
+        }
+        var img = new Image();
+        img.onload = function () {
+          targetAvatarUrl = nextCandidate;
+          lastBroadcastAvatar = null;
+          persistJitsiAvatarSetting(targetAvatarUrl);
+          syncUserAvatar();
         };
-        probe.src = urlVal;
+        img.onerror = function () {
+          tryCandidate(idx + 1);
+        };
+        img.src = nextCandidate;
+      }
+
+      try {
+        var primaryProbe = new Image();
+        primaryProbe.onerror = function () {
+          tryCandidate(0);
+        };
+        primaryProbe.src = urlVal;
       } catch (_e) {}
     }
 
@@ -1510,16 +1636,16 @@ export function buildJitsiHeadScript(): string {
           return;
         }
       }
-      if (portalMeChecked || typeof window.fetch !== 'function') return;
+      if (portalMeChecked || window.location.port || typeof window.fetch !== 'function') return;
       portalMeChecked = true;
       try {
-        window.fetch(window.location.origin + '/api/auth/me', { credentials: 'same-origin', cache: 'no-store' })
+        window.fetch(getPortalBaseUrl() + '/api/auth/me', { credentials: 'same-origin', cache: 'no-store' })
           .then(function (res) { return res.ok ? res.json() : null; })
           .then(function (data) {
             if (!data || !data.user) return;
             var file = data.user.avatarFile ? String(data.user.avatarFile) : '';
             var nextUrl = file
-              ? sanitizeAvatarUrl(window.location.origin + '/images/avatars/' + encodeURIComponent(file))
+              ? sanitizeAvatarUrl(getPortalBaseUrl() + '/api/avatars/' + encodeURIComponent(file))
               : '';
             if (nextUrl !== null) {
               targetAvatarUrl = nextUrl;
@@ -1541,27 +1667,44 @@ export function buildJitsiHeadScript(): string {
           var curSettingsUrl = (settings && settings.avatarURL) || '';
           if (curSettingsUrl !== targetAvatarUrl) {
             window.APP.store.dispatch({
-              type: 'UPDATE_SETTINGS',
+              type: 'SETTINGS_UPDATED',
               settings: { avatarURL: targetAvatarUrl }
             });
           }
           var pState = st && st['features/base/participants'];
           var localP = pState && pState.local;
-          if (localP && localP.id && (localP.avatarURL || '') !== targetAvatarUrl) {
+          if (
+            localP &&
+            localP.id &&
+            ((localP.avatarURL || '') !== targetAvatarUrl || (targetAvatarUrl && localP.loadableAvatarUrl !== targetAvatarUrl))
+          ) {
             window.APP.store.dispatch({
               type: 'PARTICIPANT_UPDATED',
-              participant: { id: localP.id, local: true, avatarURL: targetAvatarUrl }
+              participant: targetAvatarUrl
+                ? {
+                    id: localP.id,
+                    local: true,
+                    avatarURL: targetAvatarUrl,
+                    loadableAvatarUrl: targetAvatarUrl,
+                    loadableAvatarUrlUseCORS: false
+                  }
+                : {
+                    id: localP.id,
+                    local: true,
+                    avatarURL: '',
+                    loadableAvatarUrl: undefined
+                  }
             });
           }
           var confState = st && st['features/base/conference'];
           var activeConf = (confState && confState.conference) || (window.APP.conference && window.APP.conference._room) || null;
-          if (
-            activeConf &&
-            window.APP.conference &&
-            typeof window.APP.conference.changeLocalAvatarUrl === 'function' &&
-            (lastBroadcastAvatar !== targetAvatarUrl || lastBroadcastConf !== activeConf)
-          ) {
-            window.APP.conference.changeLocalAvatarUrl(targetAvatarUrl);
+          if (activeConf && (lastBroadcastAvatar !== targetAvatarUrl || lastBroadcastConf !== activeConf)) {
+            if (window.APP.conference && typeof window.APP.conference.changeLocalAvatarUrl === 'function') {
+              window.APP.conference.changeLocalAvatarUrl(targetAvatarUrl);
+            }
+            if (typeof activeConf.sendCommand === 'function') {
+              activeConf.sendCommand('avatar-url', { value: targetAvatarUrl });
+            }
             lastBroadcastAvatar = targetAvatarUrl;
             lastBroadcastConf = activeConf;
           }
@@ -1570,6 +1713,7 @@ export function buildJitsiHeadScript(): string {
     }
 
     function runAll() {
+      guardWelcomeRedirect();
       applyBrand();
       syncConferenceTimer();
       cleanTopSubjectBar();
@@ -1580,6 +1724,7 @@ export function buildJitsiHeadScript(): string {
     measureServerSkew();
     window.addEventListener('DOMContentLoaded', runAll);
     setInterval(function () {
+      guardWelcomeRedirect();
       syncConferenceTimer();
       syncUserAvatar();
     }, 500);
@@ -2031,8 +2176,9 @@ if (typeof window !== 'undefined' && window.location) {
 }
 config.p2p = { enabled: true };
 config.disableDeepLinking = true;
-config.disableThirdPartyRequests = true;
-config.enableWelcomePage = true;
+config.disableThirdPartyRequests = false;
+config.gravatar = { disabled: true };
+config.enableWelcomePage = false;
 config.enableClosePage = false;
 config.prejoinConfig = { enabled: true, hideDisplayName: false };
 config.lobby = { autoKnock: \${lobby_bool}, enableChat: \${lobby_bool} };
@@ -2065,8 +2211,8 @@ EOF
 <link rel="icon" type="image/x-icon" href="favicon.ico" />
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
-<link rel="stylesheet" href="css/custom.css?v=nb9" />
-<script>window.__STARMEET_BRAND__ = { name: '\${safe_app_js}', sub: '\${safe_sub_js}' };</script>
+<link rel="stylesheet" href="css/custom.css?v=nb10" />
+<script>window.__STARMEET_BRAND__ = { name: '\${safe_app_js}', sub: '\${safe_sub_js}', portalPath: '\${PORTAL_PROXY_PATH:-/}', meetPath: '\${https_path_suffix}', portalPort: \${PORTAL_PORT:-3080} };</script>
 EOF
   cat >> "\${INSTALL_DIR}/branding/head.html" <<'STARMEET_HEAD_JS'
 ${buildJitsiHeadScript()}
@@ -2390,10 +2536,13 @@ generate_nginx_proxy_file() {
       printf "    }\\n\\n"
     fi
 
-    # 3. Meet HTTPS Port path (Jitsi rooms, BOSH & XMPP WebSocket)
+    # 3. Meet HTTPS Port path (Jitsi rooms, BOSH & XMPP WebSocket; direct root redirects to Portal)
     if [[ "\${p_https}" != "/" ]]; then
-      printf "    # Jitsi Meet HTTPS Port (%s) on path %s\\n" "\${port_https}" "\${p_https}"
-      printf "    location = %s { return 301 %s/; }\\n" "\${p_https}" "\${p_https}"
+      local portal_blocked_target="/?blocked=direct"
+      [[ "\${p_portal}" != "/" ]] && portal_blocked_target="\${p_portal}/?blocked=direct"
+      printf "    # Jitsi Meet HTTPS Port (%s) on path %s (direct root blocked -> Portal)\\n" "\${port_https}" "\${p_https}"
+      printf "    location = %s { return 302 %s; }\\n" "\${p_https}" "\${portal_blocked_target}"
+      printf "    location = %s/ { return 302 %s; }\\n" "\${p_https}" "\${portal_blocked_target}"
       printf "    location ^~ %s {\\n" "\${https_loc}"
       printf "        proxy_pass https://127.0.0.1:%s/;\\n" "\${port_https}"
     else
@@ -2652,8 +2801,9 @@ if (typeof window !== 'undefined' && window.location) {
 }
 config.p2p = { enabled: true };
 config.disableDeepLinking = true;
-config.disableThirdPartyRequests = true;
-config.enableWelcomePage = true;
+config.disableThirdPartyRequests = false;
+config.gravatar = { disabled: true };
+config.enableWelcomePage = false;
 config.enableClosePage = false;
 config.prejoinConfig = { enabled: true, hideDisplayName: false };
 config.lobby = { autoKnock: \${lobby_bool}, enableChat: \${lobby_bool} };
@@ -2686,8 +2836,8 @@ EOF
 <link rel="icon" type="image/x-icon" href="favicon.ico" />
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
-<link rel="stylesheet" href="css/custom.css?v=nb9" />
-<script>window.__STARMEET_BRAND__ = { name: '\${safe_app_js}', sub: '\${safe_sub_js}' };</script>
+<link rel="stylesheet" href="css/custom.css?v=nb10" />
+<script>window.__STARMEET_BRAND__ = { name: '\${safe_app_js}', sub: '\${safe_sub_js}', portalPath: '\${PORTAL_PROXY_PATH:-/}', meetPath: '\${https_proxy_suffix}', portalPort: \${PORTAL_PORT:-3080} };</script>
 EOF
   cat >> "\${INSTALL_DIR}/branding/head.html" <<'STARMEET_HEAD_JS'
 ${buildJitsiHeadScript()}
@@ -3852,8 +4002,9 @@ config.p2p = {
   enabled: true,
 };
 config.disableDeepLinking = true;
-config.disableThirdPartyRequests = true;
-config.enableWelcomePage = true;
+config.disableThirdPartyRequests = false;
+config.gravatar = { disabled: true };
+config.enableWelcomePage = false;
 config.enableClosePage = false;
 config.resolution = 720;
 config.constraints = {
@@ -4014,10 +4165,12 @@ function generateNginxProxyConf(config: StarMeetConfig): string {
 `
       : '';
 
+  const portalBlockedTarget = paths.portal !== '/' ? `${paths.portal}/?blocked=direct` : '/?blocked=direct';
   const httpsBlock =
     paths.https !== '/'
-      ? `    # Jitsi Meet HTTPS Port (${config.httpsPort}) on path ${paths.https}
-    location = ${paths.https} { return 301 ${paths.https}/; }
+      ? `    # Jitsi Meet HTTPS Port (${config.httpsPort}) on path ${paths.https} (direct root blocked -> Portal)
+    location = ${paths.https} { return 302 ${portalBlockedTarget}; }
+    location = ${paths.https}/ { return 302 ${portalBlockedTarget}; }
     location ^~ ${paths.https}/ {
         proxy_pass https://127.0.0.1:${config.httpsPort}/;
         proxy_ssl_verify off;
@@ -4447,6 +4600,7 @@ if [[ "\${SKIP_DOCKER}" != "1" ]]; then
     docker compose --project-directory "\${INSTALL_DIR}" -f "\${INSTALL_DIR}/docker-compose.yml" pull --ignore-buildable || docker compose --project-directory "\${INSTALL_DIR}" -f "\${INSTALL_DIR}/docker-compose.yml" pull || true
     info "Building local SQLite Portal & recreating containers..."
     docker compose --project-directory "\${INSTALL_DIR}" -f "\${INSTALL_DIR}/docker-compose.yml" up -d --build --remove-orphans
+    docker compose --project-directory "\${INSTALL_DIR}" -f "\${INSTALL_DIR}/docker-compose.yml" up -d --force-recreate --no-deps web portal
     ok "StarMeet Portal (SQLite) & Jitsi Meet containers updated and running."
   else
     warn "Docker not found; skipped container image pull."
@@ -4919,15 +5073,20 @@ export function generateRepositoryFiles(config: StarMeetConfig): RepoFile[] {
     {
       path: 'branding/head.html',
       language: 'text',
-      description: 'تزریق خودکار تم کامل Neo-Brutalism، اصلاح تایمر جلسه از 00:00 و نام برند در Jitsi Meet',
-      content: `<title>${sanitizeEnvValue(config.appName)}</title>
+      description: 'تزریق خودکار تم کامل Neo-Brutalism، محدودسازی دسترسی مستقیم به میت، اصلاح تایمر و نمایش عکس پروفایل در Jitsi Meet',
+      content: (() => {
+        const p = resolveProxyPaths(config);
+        const meetSuffix = p.https && p.https !== '/' ? sanitizeJsString(p.https) : '';
+        const portalPathJs = sanitizeJsString(p.portal || '/');
+        return `<title>${sanitizeEnvValue(config.appName)}</title>
 <link rel="icon" type="image/x-icon" href="favicon.ico" />
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
-<link rel="stylesheet" href="css/custom.css?v=nb9" />
-<script>window.__STARMEET_BRAND__ = { name: '${sanitizeJsString(config.appName || 'StarMeet')}', sub: '${sanitizeJsString(config.welcomeSubtitle)}' };</script>
+<link rel="stylesheet" href="css/custom.css?v=nb10" />
+<script>window.__STARMEET_BRAND__ = { name: '${sanitizeJsString(config.appName || 'StarMeet')}', sub: '${sanitizeJsString(config.welcomeSubtitle)}', portalPath: '${portalPathJs}', meetPath: '${meetSuffix}', portalPort: ${config.portalPort || 3080} };</script>
 ${buildJitsiHeadScript()}
-`,
+`;
+      })(),
     },
     {
       path: 'branding/admin.html',

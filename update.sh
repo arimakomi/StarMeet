@@ -293,6 +293,7 @@ if [[ "${SKIP_DOCKER}" != "1" ]]; then
     docker compose --project-directory "${INSTALL_DIR}" -f "${INSTALL_DIR}/docker-compose.yml" pull --ignore-buildable || docker compose --project-directory "${INSTALL_DIR}" -f "${INSTALL_DIR}/docker-compose.yml" pull || true
     info "Building local SQLite Portal & recreating containers..."
     docker compose --project-directory "${INSTALL_DIR}" -f "${INSTALL_DIR}/docker-compose.yml" up -d --build --remove-orphans
+    docker compose --project-directory "${INSTALL_DIR}" -f "${INSTALL_DIR}/docker-compose.yml" up -d --force-recreate --no-deps web portal
     ok "StarMeet Portal (SQLite) & Jitsi Meet containers updated and running."
   else
     warn "Docker not found; skipped container image pull."

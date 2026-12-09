@@ -2,13 +2,107 @@
 <link rel="icon" type="image/x-icon" href="favicon.ico" />
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
-<link rel="stylesheet" href="css/custom.css?v=nb9" />
-<script>window.__STARMEET_BRAND__ = { name: 'StarMeet', sub: 'پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا' };</script>
+<link rel="stylesheet" href="css/custom.css?v=nb10" />
+<script>window.__STARMEET_BRAND__ = { name: 'StarMeet', sub: 'پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا', portalPath: '/', meetPath: '/meet', portalPort: 3080 };</script>
 <script>
   (function () {
-    var brand = window.__STARMEET_BRAND__ || { name: 'StarMeet', sub: '' };
+    var brand = window.__STARMEET_BRAND__ || { name: 'StarMeet', sub: '', portalPath: '/', meetPath: '', portalPort: 3080 };
     var brandName = brand.name || 'StarMeet';
     var brandSub = brand.sub || '';
+    var brandPortalPath = (brand.portalPath && brand.portalPath !== '/')
+      ? '/' + String(brand.portalPath).replace(/^\/+|\/+$/g, '')
+      : '';
+    var brandMeetPath = (brand.meetPath && brand.meetPath !== '/')
+      ? '/' + String(brand.meetPath).replace(/^\/+|\/+$/g, '')
+      : '';
+    var brandPortalPort = Number(brand.portalPort) || 3080;
+
+    // ------------------------------------------------------------------------
+    // StarMeet Direct Meet Access & Room Creation Gate
+    // Blocks direct visits to Meet root (/q, /) and uncreated room URLs.
+    // Rooms can only be created from the Portal homepage or User Panel.
+    // ------------------------------------------------------------------------
+    function getPortalBaseUrl() {
+      if (!window.location.port) {
+        return window.location.origin + brandPortalPath;
+      }
+      return 'http://' + window.location.hostname + ':' + brandPortalPort + brandPortalPath;
+    }
+
+    function getPortalHomeUrl(blockedDirect) {
+      var base = getPortalBaseUrl().replace(/\/+$/, '');
+      if (!blockedDirect) return base + '/';
+      return base + '/?blocked=direct';
+    }
+
+    function extractRoomInfo() {
+      var rawPath = (window.location.pathname || '/').replace(/\/+$/, '') || '/';
+      if (rawPath === '/' || (brandMeetPath && rawPath === brandMeetPath)) {
+        return { isRoot: true, slug: '' };
+      }
+      var rel = rawPath;
+      if (brandMeetPath && rawPath.indexOf(brandMeetPath + '/') === 0) {
+        rel = rawPath.slice(brandMeetPath.length);
+      }
+      if (/^\/(admin|static|about|libs|css|images|fonts|lang|sounds)(\/|$)/i.test(rel) || rel.indexOf('.') !== -1) {
+        return { isRoot: false, slug: '' };
+      }
+      var seg = rel.replace(/^\/+/, '').split('/')[0] || '';
+      return { isRoot: false, slug: seg };
+    }
+
+    var directGateRedirecting = false;
+    function redirectToPortal(blockedDirect) {
+      if (directGateRedirecting) return;
+      directGateRedirecting = true;
+      try {
+        window.location.replace(getPortalHomeUrl(blockedDirect));
+      } catch (_e) {
+        window.location.href = getPortalHomeUrl(blockedDirect);
+      }
+    }
+
+    function enforceDirectAccessGate() {
+      var info = extractRoomInfo();
+      if (info.isRoot) {
+        redirectToPortal(true);
+        return;
+      }
+      if (info.slug && !window.location.port && typeof window.fetch === 'function') {
+        var revealTimer = null;
+        try {
+          document.documentElement.style.visibility = 'hidden';
+          revealTimer = setTimeout(function () {
+            document.documentElement.style.visibility = '';
+          }, 1500);
+        } catch (_e) {}
+        var checkUrl = getPortalBaseUrl() + '/api/rooms/check?slug=' + encodeURIComponent(info.slug);
+        window.fetch(checkUrl, { credentials: 'same-origin', cache: 'no-store' })
+          .then(function (res) { return res.ok ? res.json() : null; })
+          .then(function (data) {
+            if (revealTimer) clearTimeout(revealTimer);
+            if (data && data.exists === false) {
+              redirectToPortal(true);
+              return;
+            }
+            document.documentElement.style.visibility = '';
+          })
+          .catch(function () {
+            if (revealTimer) clearTimeout(revealTimer);
+            document.documentElement.style.visibility = '';
+          });
+      }
+    }
+
+    function guardWelcomeRedirect() {
+      if (directGateRedirecting) return;
+      var info = extractRoomInfo();
+      if (info.isRoot || document.querySelector('body.welcome-page, .welcome .header, .welcome-page')) {
+        redirectToPortal(false);
+      }
+    }
+
+    enforceDirectAccessGate();
 
     function applyBrand() {
       if (document.title !== brandName) document.title = brandName;
@@ -316,22 +410,50 @@
     }
 
     function probeAvatarFallback(urlVal) {
-      if (avatarFallbackChecked || !urlVal || urlVal.indexOf('/images/avatars/') === -1) return;
+      if (avatarFallbackChecked || !urlVal) return;
+      var filePart = '';
+      var isApiUrl = urlVal.indexOf('/api/avatars/') !== -1;
+      var isImgUrl = urlVal.indexOf('/images/avatars/') !== -1;
+      if (!isApiUrl && !isImgUrl) return;
       avatarFallbackChecked = true;
-      try {
-        var filePart = urlVal.split('/images/avatars/')[1];
-        if (!filePart) return;
-        var probe = new Image();
-        probe.onerror = function () {
-          var alt = sanitizeAvatarUrl(window.location.origin + '/api/avatars/' + filePart);
-          if (alt && alt !== targetAvatarUrl) {
-            targetAvatarUrl = alt;
-            lastBroadcastAvatar = null;
-            persistJitsiAvatarSetting(targetAvatarUrl);
-            syncUserAvatar();
-          }
+      filePart = isApiUrl ? urlVal.split('/api/avatars/')[1] : urlVal.split('/images/avatars/')[1];
+      if (!filePart) return;
+
+      var candidates = [];
+      if (isApiUrl) {
+        if (brandMeetPath) candidates.push(window.location.origin + brandMeetPath + '/images/avatars/' + filePart);
+        candidates.push(window.location.origin + '/images/avatars/' + filePart);
+      } else {
+        if (!window.location.port) candidates.push(getPortalBaseUrl() + '/api/avatars/' + filePart);
+        candidates.push(window.location.origin + '/images/avatars/' + filePart);
+      }
+
+      function tryCandidate(idx) {
+        if (idx >= candidates.length) return;
+        var nextCandidate = sanitizeAvatarUrl(candidates[idx]);
+        if (!nextCandidate || nextCandidate === targetAvatarUrl) {
+          tryCandidate(idx + 1);
+          return;
+        }
+        var img = new Image();
+        img.onload = function () {
+          targetAvatarUrl = nextCandidate;
+          lastBroadcastAvatar = null;
+          persistJitsiAvatarSetting(targetAvatarUrl);
+          syncUserAvatar();
         };
-        probe.src = urlVal;
+        img.onerror = function () {
+          tryCandidate(idx + 1);
+        };
+        img.src = nextCandidate;
+      }
+
+      try {
+        var primaryProbe = new Image();
+        primaryProbe.onerror = function () {
+          tryCandidate(0);
+        };
+        primaryProbe.src = urlVal;
       } catch (_e) {}
     }
 
@@ -346,16 +468,16 @@
           return;
         }
       }
-      if (portalMeChecked || typeof window.fetch !== 'function') return;
+      if (portalMeChecked || window.location.port || typeof window.fetch !== 'function') return;
       portalMeChecked = true;
       try {
-        window.fetch(window.location.origin + '/api/auth/me', { credentials: 'same-origin', cache: 'no-store' })
+        window.fetch(getPortalBaseUrl() + '/api/auth/me', { credentials: 'same-origin', cache: 'no-store' })
           .then(function (res) { return res.ok ? res.json() : null; })
           .then(function (data) {
             if (!data || !data.user) return;
             var file = data.user.avatarFile ? String(data.user.avatarFile) : '';
             var nextUrl = file
-              ? sanitizeAvatarUrl(window.location.origin + '/images/avatars/' + encodeURIComponent(file))
+              ? sanitizeAvatarUrl(getPortalBaseUrl() + '/api/avatars/' + encodeURIComponent(file))
               : '';
             if (nextUrl !== null) {
               targetAvatarUrl = nextUrl;
@@ -377,27 +499,44 @@
           var curSettingsUrl = (settings && settings.avatarURL) || '';
           if (curSettingsUrl !== targetAvatarUrl) {
             window.APP.store.dispatch({
-              type: 'UPDATE_SETTINGS',
+              type: 'SETTINGS_UPDATED',
               settings: { avatarURL: targetAvatarUrl }
             });
           }
           var pState = st && st['features/base/participants'];
           var localP = pState && pState.local;
-          if (localP && localP.id && (localP.avatarURL || '') !== targetAvatarUrl) {
+          if (
+            localP &&
+            localP.id &&
+            ((localP.avatarURL || '') !== targetAvatarUrl || (targetAvatarUrl && localP.loadableAvatarUrl !== targetAvatarUrl))
+          ) {
             window.APP.store.dispatch({
               type: 'PARTICIPANT_UPDATED',
-              participant: { id: localP.id, local: true, avatarURL: targetAvatarUrl }
+              participant: targetAvatarUrl
+                ? {
+                    id: localP.id,
+                    local: true,
+                    avatarURL: targetAvatarUrl,
+                    loadableAvatarUrl: targetAvatarUrl,
+                    loadableAvatarUrlUseCORS: false
+                  }
+                : {
+                    id: localP.id,
+                    local: true,
+                    avatarURL: '',
+                    loadableAvatarUrl: undefined
+                  }
             });
           }
           var confState = st && st['features/base/conference'];
           var activeConf = (confState && confState.conference) || (window.APP.conference && window.APP.conference._room) || null;
-          if (
-            activeConf &&
-            window.APP.conference &&
-            typeof window.APP.conference.changeLocalAvatarUrl === 'function' &&
-            (lastBroadcastAvatar !== targetAvatarUrl || lastBroadcastConf !== activeConf)
-          ) {
-            window.APP.conference.changeLocalAvatarUrl(targetAvatarUrl);
+          if (activeConf && (lastBroadcastAvatar !== targetAvatarUrl || lastBroadcastConf !== activeConf)) {
+            if (window.APP.conference && typeof window.APP.conference.changeLocalAvatarUrl === 'function') {
+              window.APP.conference.changeLocalAvatarUrl(targetAvatarUrl);
+            }
+            if (typeof activeConf.sendCommand === 'function') {
+              activeConf.sendCommand('avatar-url', { value: targetAvatarUrl });
+            }
             lastBroadcastAvatar = targetAvatarUrl;
             lastBroadcastConf = activeConf;
           }
@@ -406,6 +545,7 @@
     }
 
     function runAll() {
+      guardWelcomeRedirect();
       applyBrand();
       syncConferenceTimer();
       cleanTopSubjectBar();
@@ -416,6 +556,7 @@
     measureServerSkew();
     window.addEventListener('DOMContentLoaded', runAll);
     setInterval(function () {
+      guardWelcomeRedirect();
       syncConferenceTimer();
       syncUserAvatar();
     }, 500);

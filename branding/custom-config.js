@@ -24,8 +24,9 @@ config.p2p = {
   enabled: true,
 };
 config.disableDeepLinking = true;
-config.disableThirdPartyRequests = true;
-config.enableWelcomePage = true;
+config.disableThirdPartyRequests = false;
+config.gravatar = { disabled: true };
+config.enableWelcomePage = false;
 config.enableClosePage = false;
 config.resolution = 720;
 config.constraints = {

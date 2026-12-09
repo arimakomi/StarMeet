@@ -639,12 +639,14 @@ test('full Jitsi Meet Neo-Brutalism theme covers menus/dialogs/tooltips/sidebars
   assert.equal(customCss.includes('\n.context-menu,\n'), false);
 
   const headHtml = byPath.get('branding/head.html')!.content;
-  assert.ok(headHtml.includes('css/custom.css?v=nb9'));
+  assert.ok(headHtml.includes('css/custom.css?v=nb10'));
   assert.ok(headHtml.includes('window.__STARMEET_BRAND__'));
   assert.ok(headHtml.includes('measureServerSkew'));
   assert.ok(headHtml.includes('starmeet-live-timer'));
   assert.ok(headHtml.includes('roomSessions'));
   assert.ok(headHtml.includes('cleanTopSubjectBar'));
+  assert.ok(headHtml.includes('enforceDirectAccessGate'));
+  assert.ok(headHtml.includes('guardWelcomeRedirect'));
 
   // Validate every inline <script> in branding/head.html compiles cleanly as JS
   const scripts = [...headHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
@@ -656,6 +658,9 @@ test('full Jitsi Meet Neo-Brutalism theme covers menus/dialogs/tooltips/sidebars
   const customConfig = byPath.get('branding/custom-config.js')!.content;
   assert.ok(customConfig.includes('config.hideConferenceTimer = false;'));
   assert.ok(customConfig.includes("autoHide: ['subject', 'conference-timer']"));
+  assert.ok(customConfig.includes('config.disableThirdPartyRequests = false;'));
+  assert.ok(customConfig.includes('config.gravatar = { disabled: true };'));
+  assert.ok(customConfig.includes('config.enableWelcomePage = false;'));
 
   const installSh = byPath.get('install.sh')!.content;
   const cliBin = byPath.get('bin/starmeet')!.content;
@@ -664,7 +669,9 @@ test('full Jitsi Meet Neo-Brutalism theme covers menus/dialogs/tooltips/sidebars
     assert.ok(script.includes("<<'STARMEET_HEAD_JS'"));
     assert.ok(script.includes('config.hideConferenceTimer = false;'));
     assert.ok(script.includes('config.conferenceInfo'));
-    assert.ok(script.includes('css/custom.css?v=nb9'));
+    assert.ok(script.includes('config.disableThirdPartyRequests = false;'));
+    assert.ok(script.includes('config.enableWelcomePage = false;'));
+    assert.ok(script.includes('css/custom.css?v=nb10'));
   }
 });
 
@@ -742,8 +749,10 @@ test('user profile photo upload, magic-byte validation, local DB storage, and Ji
   const headHtml = byPath.get('branding/head.html')!.content;
   assert.ok(headHtml.includes('bootstrapAvatarFromHashOrPortal'));
   assert.ok(headHtml.includes("readHashUserInfo('userInfo.avatarURL')"));
-  assert.ok(headHtml.includes("type: 'UPDATE_SETTINGS'"));
+  assert.ok(headHtml.includes("type: 'SETTINGS_UPDATED'"));
+  assert.ok(headHtml.includes('loadableAvatarUrl'));
   assert.ok(headHtml.includes('changeLocalAvatarUrl'));
+  assert.ok(headHtml.includes("sendCommand('avatar-url'"));
   assert.ok(headHtml.includes("'/api/auth/me'"));
   assert.ok(headHtml.includes('probeAvatarFallback'));
 
@@ -751,5 +760,41 @@ test('user profile photo upload, magic-byte validation, local DB storage, and Ji
   assert.ok(customCss.includes('[class*="avatar"] img'));
   assert.ok(customCss.includes('object-fit: cover !important;'));
 });
+
+test('direct Meet access and arbitrary uncreated room URLs are blocked across Portal, Jitsi head.html, and Nginx', () => {
+  const files = generateRepositoryFiles({
+    ...DEFAULT_CONFIG,
+    domain: 'meet.starly.me',
+    sslMode: 'reverse-proxy',
+    proxyPaths: { portal: '/', https: '/q', http: '/p', jvb: '/colibri-ws' },
+  });
+  const byPath = new Map(files.map((f) => [f.path, f]));
+
+  const serverJs = byPath.get('portal/server.js')!.content;
+  assert.ok(serverJs.includes('isAuthorizedRoomSlug'));
+  assert.ok(serverJs.includes("pathname === '/api/rooms/check'"));
+  assert.ok(serverJs.includes("pathname === '/api/rooms/quick'"));
+  assert.ok(serverJs.includes('?blocked=direct'));
+  assert.ok(serverJs.includes("'Access-Control-Allow-Origin': '*'"));
+
+  const portalHtml = byPath.get('portal/public/index.html')!.content;
+  assert.ok(portalHtml.includes('id="directBlockedNotice"'));
+  assert.ok(portalHtml.includes('registerQuickRoomOnServer'));
+  assert.ok(portalHtml.includes("'/api/rooms/quick'"));
+  assert.ok(portalHtml.includes("'/api/avatars/'"));
+
+  const headHtml = byPath.get('branding/head.html')!.content;
+  assert.ok(headHtml.includes("meetPath: '/q'"));
+  assert.ok(headHtml.includes('/api/rooms/check?slug='));
+  assert.ok(headHtml.includes('?blocked=direct'));
+
+  const nginxConf = byPath.get('nginx/starmeet-proxy.conf')!.content;
+  assert.ok(nginxConf.includes('location = /q { return 302 /?blocked=direct; }'));
+  assert.ok(nginxConf.includes('location = /q/ { return 302 /?blocked=direct; }'));
+
+  const updateSh = byPath.get('update.sh')!.content;
+  assert.ok(updateSh.includes('--force-recreate --no-deps web portal'));
+});
+
 
 

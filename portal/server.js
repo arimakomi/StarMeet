@@ -458,10 +458,50 @@ function proxyHttpToJitsiWeb(req, res, upstreamPath) {
   req.pipe(upstreamReq);
 }
 
+function isAuthorizedRoomSlug(rawSlug) {
+  const slug = String(rawSlug || '').trim().toLowerCase();
+  if (!slug || slug.length > 80 || !/^[a-z0-9_-]+$/.test(slug)) return false;
+  const inRooms = db.prepare('SELECT 1 AS ok FROM rooms WHERE LOWER(slug) = ? LIMIT 1').get(slug);
+  if (inRooms) return true;
+  const inMeetings = db.prepare('SELECT 1 AS ok FROM meetings WHERE LOWER(room_slug) = ? LIMIT 1').get(slug);
+  return Boolean(inMeetings);
+}
+
+function getPortalRedirectUrl(blockedDirect) {
+  const base = PORTAL_PROXY_PATH && PORTAL_PROXY_PATH !== '/' ? PORTAL_PROXY_PATH : '/';
+  if (!blockedDirect) return base;
+  return (base === '/' ? '/' : base + '/') + '?blocked=direct';
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const parsedUrl = new URL(req.url || '/', 'http://localhost');
     const rawPathname = parsedUrl.pathname;
+
+    // Block direct access to Jitsi Meet welcome page and arbitrary uncreated rooms
+    // Rooms must be created via the Portal main page or User Panel; valid invite links work for all guests
+    if (HTTPS_PROXY_PATH && HTTPS_PROXY_PATH !== '/' && HTTPS_PROXY_PATH !== PORTAL_PROXY_PATH) {
+      if (rawPathname === HTTPS_PROXY_PATH || rawPathname === HTTPS_PROXY_PATH + '/') {
+        res.writeHead(302, { Location: getPortalRedirectUrl(true), 'Cache-Control': 'no-store' });
+        res.end();
+        return;
+      }
+      if (rawPathname.startsWith(HTTPS_PROXY_PATH + '/')) {
+        const subPath = rawPathname.slice(HTTPS_PROXY_PATH.length);
+        const isKnownAsset =
+          JITSI_ROOT_EXACT.has(subPath) ||
+          JITSI_ROOT_PREFIXES.some((p) => subPath.startsWith(p)) ||
+          subPath.includes('.');
+        if (!isKnownAsset) {
+          const slugMatch = subPath.match(/^\/([a-zA-Z0-9_-]{1,80})\/?$/);
+          if (slugMatch && !isAuthorizedRoomSlug(slugMatch[1])) {
+            res.writeHead(302, { Location: getPortalRedirectUrl(true), 'Cache-Control': 'no-store' });
+            res.end();
+            return;
+          }
+        }
+      }
+    }
 
     // Transparently bridge Jitsi root-relative assets (/libs, /css, /http-bind, etc.) to internal Jitsi web container
     // Prevents "Missing /libs/lib-jitsi-meet.min.js" when Meet is reverse-proxied under a subpath like /q or /meet
@@ -617,9 +657,60 @@ const server = http.createServer(async (req, res) => {
         'Cache-Control': 'public, max-age=31536000, immutable',
         'X-Content-Type-Options': 'nosniff',
         'Cross-Origin-Resource-Policy': 'cross-origin',
+        'Access-Control-Allow-Origin': '*',
       });
       fs.createReadStream(resolved).pipe(res);
       return;
+    }
+
+    // Public Room Existence Check (used by Jitsi Meet to block arbitrary direct room URLs)
+    if (method === 'GET' && pathname === '/api/rooms/check') {
+      const slugParam = String(parsedUrl.searchParams.get('slug') || '').trim();
+      const exists = isAuthorizedRoomSlug(slugParam);
+      return sendJson(res, 200, { exists, slug: slugParam.toLowerCase() }, { 'Cache-Control': 'no-store' });
+    }
+
+    // Quick Room Registration from Main Homepage (ensures rooms are created only through Portal)
+    if (method === 'POST' && pathname === '/api/rooms/quick') {
+      if (!isSameOriginMutation(req)) {
+        return sendJson(res, 403, { error: 'درخواست نامعتبر (Origin mismatch).' });
+      }
+      const body = await readJsonBody(req);
+      const RESERVED_SLUGS = new Set([
+        'libs', 'css', 'images', 'static', 'fonts', 'lang', 'sounds', 'about', 'admin',
+        'api', 'http-bind', 'xmpp-websocket', 'colibri-ws', '_unlock',
+      ]);
+      const slug = sanitizeSlug(body.slug || body.title);
+      if (RESERVED_SLUGS.has(slug)) {
+        return sendJson(res, 400, { error: 'این شناسه اتاق رزرو شده است؛ نام دیگری انتخاب کنید.' });
+      }
+      const ctx = getAuthContext(req);
+      const cleanTitle = String(body.title || slug).trim().slice(0, 80) || slug;
+      const cleanDisplayName =
+        String((ctx && ctx.user && ctx.user.full_name) || body.displayName || 'میزبان جلسه').trim().slice(0, 60) ||
+        'میزبان جلسه';
+      const existing = db.prepare('SELECT id, slug FROM rooms WHERE LOWER(slug) = ?').get(slug.toLowerCase());
+      if (!existing) {
+        const settings = getSettingsMap();
+        const id = makeId('room');
+        const now = new Date().toISOString();
+        db.prepare(
+          `INSERT OR IGNORE INTO rooms (id, slug, title, owner_id, owner_name, lobby_enabled, has_passcode, passcode_hint, max_participants, is_permanent, sessions_count, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, 0, '', 50, 0, 1, ?)`
+        ).run(
+          id,
+          slug,
+          cleanTitle,
+          ctx && ctx.user ? ctx.user.id : 'guest',
+          cleanDisplayName,
+          settings.default_lobby === '0' ? 0 : 1,
+          now
+        );
+        addLog(cleanDisplayName, 'شروع اتاق از صفحه اصلی', cleanTitle + ' (/' + slug + ')', 'room');
+      } else {
+        db.prepare('UPDATE rooms SET sessions_count = sessions_count + 1 WHERE id = ?').run(existing.id);
+      }
+      return sendJson(res, 200, { ok: true, slug });
     }
 
     if (method === 'GET' && pathname === '/api/auth/me') {
