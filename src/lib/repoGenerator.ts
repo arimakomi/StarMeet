@@ -301,7 +301,8 @@ button[class*="secondary"]:hover,
   border: 3px solid var(--starmeet-ink) !important;
   box-shadow: 5px 5px 0 0 var(--starmeet-ink) !important;
   border-radius: 14px !important;
-  padding: 6px 10px !important;
+  padding: 8px 12px !important;
+  gap: 6px !important;
 }
 
 /* CRITICAL: Jitsi wraps Raise-Hand, More-Actions & Hangup in
@@ -381,7 +382,7 @@ button[class*="secondary"]:hover,
   border: 3px solid var(--starmeet-ink) !important;
   border-radius: 14px !important;
   box-shadow: 6px 6px 0 0 var(--starmeet-ink) !important;
-  padding: 6px !important;
+  padding: 8px !important;
 }
 
 /* Prevent double-bordering when a [role="menu"] sits inside a ContextMenu container */
@@ -493,17 +494,26 @@ button[class*="secondary"]:hover,
   background-color: #F3EFE6 !important;
   color: var(--starmeet-ink) !important;
   border-inline-end: 2px solid var(--starmeet-ink) !important;
+  padding-bottom: 12px !important;
 }
 
-/* Modal Header & Settings Sidebar Header */
-[role="dialog"] [class$="-header"],
-[role="dialog"] [class*="-header "],
-[role="dialog"] [class*="sidebarHeader"],
-[role="dialog"] [class*="modalHeader"],
-[role="dialog"] [class*="dialogHeader"] {
+/* Modal Header: yellow accent ONLY on single-column dialogs (with header title);
+ * keep tabbed Settings right-column header transparent so no empty yellow box appears! */
+[role="dialog"]:not(:has([class*="-sidebar"])):not(:has([class*="sideBar"])) [class$="-header"],
+[role="dialog"]:not(:has([class*="-sidebar"])):not(:has([class*="sideBar"])) [class*="-header "],
+[role="dialog"]:not(:has([class*="-sidebar"])):not(:has([class*="sideBar"])) [class*="modalHeader"],
+[role="dialog"]:not(:has([class*="-sidebar"])):not(:has([class*="sideBar"])) [class*="dialogHeader"] {
   background-color: var(--starmeet-yellow) !important;
   color: var(--starmeet-ink) !important;
   border-bottom: 2px solid var(--starmeet-ink) !important;
+}
+
+[role="dialog"]:has([class*="-sidebar"]) [class$="-header"],
+[role="dialog"]:has([class*="-sidebar"]) [class*="-header "],
+[role="dialog"]:has([class*="sideBar"]) [class$="-header"],
+[role="dialog"]:has([class*="sideBar"]) [class*="-header "] {
+  background-color: transparent !important;
+  border-bottom: none !important;
 }
 
 /* Modal Footer */
@@ -683,7 +693,14 @@ select option {
   background-color: var(--starmeet-yellow) !important;
 }
 
-/* Tabs across Settings, Chat & Polls */
+/* Audio level meter bars inside Settings -> Audio */
+[role="dialog"] [class*="meter"] > div,
+[role="dialog"] [class*="audioMeter"] > div {
+  border: 1.5px solid var(--starmeet-ink) !important;
+  border-radius: 3px !important;
+}
+
+/* Tabs across Settings, Chat & Polls (clean side inset spacing so borders never touch edges) */
 [role="tab"],
 [class*="tabButton"],
 [role="dialog"] [class$="-sidebar"] button,
@@ -694,6 +711,16 @@ select option {
   border-radius: 10px !important;
   font-weight: 800 !important;
   box-shadow: none !important;
+  box-sizing: border-box !important;
+}
+
+[role="dialog"] [class$="-sidebar"] button,
+[role="dialog"] [class*="-sidebar "] button,
+[role="dialog"] [class$="-sidebar"] [role="tab"],
+[role="dialog"] [class*="-sidebar "] [role="tab"] {
+  width: calc(100% - 24px) !important;
+  margin-inline: 12px !important;
+  margin-block: 3px !important;
 }
 
 [role="tab"]:hover,
@@ -1874,7 +1901,7 @@ EOF
 <link rel="icon" type="image/x-icon" href="favicon.ico" />
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
-<link rel="stylesheet" href="css/custom.css?v=nb7" />
+<link rel="stylesheet" href="css/custom.css?v=nb8" />
 <script>window.__STARMEET_BRAND__ = { name: '\${safe_app_js}', sub: '\${safe_sub_js}' };</script>
 EOF
   cat >> "\${INSTALL_DIR}/branding/head.html" <<'STARMEET_HEAD_JS'
@@ -2494,7 +2521,7 @@ EOF
 <link rel="icon" type="image/x-icon" href="favicon.ico" />
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
-<link rel="stylesheet" href="css/custom.css?v=nb7" />
+<link rel="stylesheet" href="css/custom.css?v=nb8" />
 <script>window.__STARMEET_BRAND__ = { name: '\${safe_app_js}', sub: '\${safe_sub_js}' };</script>
 EOF
   cat >> "\${INSTALL_DIR}/branding/head.html" <<'STARMEET_HEAD_JS'
@@ -4722,7 +4749,7 @@ export function generateRepositoryFiles(config: StarMeetConfig): RepoFile[] {
 <link rel="icon" type="image/x-icon" href="favicon.ico" />
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
-<link rel="stylesheet" href="css/custom.css?v=nb7" />
+<link rel="stylesheet" href="css/custom.css?v=nb8" />
 <script>window.__STARMEET_BRAND__ = { name: '${sanitizeJsString(config.appName || 'StarMeet')}', sub: '${sanitizeJsString(config.welcomeSubtitle)}' };</script>
 ${buildJitsiHeadScript()}
 `,

@@ -615,6 +615,9 @@ test('full Jitsi Meet Neo-Brutalism theme covers menus/dialogs/tooltips/sidebars
     '[role="menuitem"]',
     '[role="dialog"],',
     '[role="dialog"] [class$="-sidebar"]',
+    '[role="dialog"]:has([class*="-sidebar"]) [class$="-header"]',
+    'width: calc(100% - 24px) !important;',
+    'margin-inline: 12px !important;',
     '.video-quality-dialog-slider-container',
     'input[type="range"]',
     '#modal-dialog-ok-button',
@@ -636,7 +639,7 @@ test('full Jitsi Meet Neo-Brutalism theme covers menus/dialogs/tooltips/sidebars
   assert.equal(customCss.includes('\n.context-menu,\n'), false);
 
   const headHtml = byPath.get('branding/head.html')!.content;
-  assert.ok(headHtml.includes('css/custom.css?v=nb7'));
+  assert.ok(headHtml.includes('css/custom.css?v=nb8'));
   assert.ok(headHtml.includes('window.__STARMEET_BRAND__'));
   assert.ok(headHtml.includes('measureServerSkew'));
   assert.ok(headHtml.includes('starmeet-live-timer'));
@@ -661,7 +664,7 @@ test('full Jitsi Meet Neo-Brutalism theme covers menus/dialogs/tooltips/sidebars
     assert.ok(script.includes("<<'STARMEET_HEAD_JS'"));
     assert.ok(script.includes('config.hideConferenceTimer = false;'));
     assert.ok(script.includes('config.conferenceInfo'));
-    assert.ok(script.includes('css/custom.css?v=nb7'));
+    assert.ok(script.includes('css/custom.css?v=nb8'));
   }
 });
 
