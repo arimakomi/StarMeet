@@ -16,8 +16,9 @@ ok()   { printf "\033[0;32m[OK]\033[0m %s\n" "$1"; }
 
 case "${ACTION}" in
   init|migrate)
-    mkdir -p "${DATA_DIR}"
+    mkdir -p "${DATA_DIR}" "${DATA_DIR}/avatars"
     chmod 775 "${DATA_DIR}"
+    chmod 755 "${DATA_DIR}/avatars"
     # Node user inside node:22-alpine uses uid/gid 1000
     chown -R 1000:1000 "${DATA_DIR}" 2>/dev/null || true
     if [[ -f "${DB_FILE}" ]]; then
@@ -25,7 +26,7 @@ case "${ACTION}" in
     else
       info "Prepared local SQLite data directory at ${DATA_DIR} (auto-initialized on portal boot)."
     fi
-    ok "Local SQLite storage ready."
+    ok "Local SQLite & user avatar storage ready."
     ;;
   status)
     if [[ -f "${DB_FILE}" ]]; then

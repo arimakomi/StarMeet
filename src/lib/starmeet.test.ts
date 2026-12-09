@@ -639,7 +639,7 @@ test('full Jitsi Meet Neo-Brutalism theme covers menus/dialogs/tooltips/sidebars
   assert.equal(customCss.includes('\n.context-menu,\n'), false);
 
   const headHtml = byPath.get('branding/head.html')!.content;
-  assert.ok(headHtml.includes('css/custom.css?v=nb8'));
+  assert.ok(headHtml.includes('css/custom.css?v=nb9'));
   assert.ok(headHtml.includes('window.__STARMEET_BRAND__'));
   assert.ok(headHtml.includes('measureServerSkew'));
   assert.ok(headHtml.includes('starmeet-live-timer'));
@@ -664,7 +664,92 @@ test('full Jitsi Meet Neo-Brutalism theme covers menus/dialogs/tooltips/sidebars
     assert.ok(script.includes("<<'STARMEET_HEAD_JS'"));
     assert.ok(script.includes('config.hideConferenceTimer = false;'));
     assert.ok(script.includes('config.conferenceInfo'));
-    assert.ok(script.includes('css/custom.css?v=nb8'));
+    assert.ok(script.includes('css/custom.css?v=nb9'));
   }
 });
+
+test('user profile photo upload, magic-byte validation, local DB storage, and Jitsi Meet avatarURL sync work end-to-end', async () => {
+  const {
+    createInitialLocalPortalDb,
+    isSafeAvatarDataUrl,
+    registerLocalUser,
+    updateLocalUserAvatar,
+  } = await import('./localPortalDb');
+
+  const validPngDataUrl =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=';
+
+  assert.equal(isSafeAvatarDataUrl(validPngDataUrl), true);
+  assert.equal(isSafeAvatarDataUrl('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4='), false);
+  assert.equal(isSafeAvatarDataUrl('javascript:alert(1)'), false);
+
+  let db = createInitialLocalPortalDb();
+  const reg = await registerLocalUser(db, {
+    fullName: 'سارا کریمی',
+    email: 'sara@example.com',
+    password: 'password123',
+  });
+  assert.equal(reg.ok, true);
+  assert.equal(reg.user!.avatarDataUrl, null);
+  db = reg.db;
+
+  // Reject unsafe SVG data URL
+  const badAvatar = updateLocalUserAvatar(db, reg.user!, 'data:image/svg+xml;base64,PHN2Zz4=');
+  assert.equal(badAvatar.ok, false);
+
+  // Accept valid PNG data URL
+  const savedAvatar = updateLocalUserAvatar(db, reg.user!, validPngDataUrl);
+  assert.equal(savedAvatar.ok, true);
+  assert.equal(savedAvatar.user!.avatarDataUrl, validPngDataUrl);
+  db = savedAvatar.db;
+  assert.ok(db.logs[0].action.includes('عکس پروفایل'));
+
+  // Remove avatar cleanly
+  const cleared = updateLocalUserAvatar(db, savedAvatar.user!, null);
+  assert.equal(cleared.ok, true);
+  assert.equal(cleared.user!.avatarDataUrl, null);
+
+  // Verify generated repo files wire server API, Docker volume, portal UI, and Jitsi head.html sync
+  const files = generateRepositoryFiles(DEFAULT_CONFIG);
+  const byPath = new Map(files.map((f) => [f.path, f]));
+
+  const serverJs = byPath.get('portal/server.js')!.content;
+  assert.ok(serverJs.includes("const AVATARS_DIR = path.resolve(path.dirname(DB_PATH), 'avatars')"));
+  assert.ok(serverJs.includes('ALTER TABLE users ADD COLUMN avatar_file TEXT'));
+  assert.ok(serverJs.includes("pathname === '/api/profile/avatar'"));
+  assert.ok(serverJs.includes("pathname.startsWith('/api/avatars/')"));
+  assert.ok(serverJs.includes('parseAndValidateAvatarDataUrl'));
+  assert.ok(serverJs.includes('isSameOriginMutation'));
+  assert.ok(serverJs.includes('resolved.startsWith(AVATARS_DIR + path.sep)'));
+
+  const portalHtml = byPath.get('portal/public/index.html')!.content;
+  assert.ok(portalHtml.includes('id="avatarFileInput"'));
+  assert.ok(portalHtml.includes('id="uploadAvatarBtn"'));
+  assert.ok(portalHtml.includes('id="removeAvatarBtn"'));
+  assert.ok(portalHtml.includes('cropAvatarFileToDataUrl'));
+  assert.ok(portalHtml.includes("userInfo.avatarURL="));
+  assert.ok(portalHtml.includes("'/images/avatars/'"));
+
+  const compose = byPath.get('docker-compose.yml')!.content;
+  assert.ok(compose.includes('./data/avatars:/usr/share/jitsi-meet/images/avatars:ro'));
+
+  const initDb = byPath.get('scripts/init-db.sh')!.content;
+  assert.ok(initDb.includes('${DATA_DIR}/avatars'));
+
+  const updateSh = byPath.get('update.sh')!.content;
+  assert.ok(updateSh.includes('avatars_backup'));
+
+  const headHtml = byPath.get('branding/head.html')!.content;
+  assert.ok(headHtml.includes('bootstrapAvatarFromHashOrPortal'));
+  assert.ok(headHtml.includes("readHashUserInfo('userInfo.avatarURL')"));
+  assert.ok(headHtml.includes("type: 'UPDATE_SETTINGS'"));
+  assert.ok(headHtml.includes('changeLocalAvatarUrl'));
+  assert.ok(headHtml.includes("'/api/auth/me'"));
+  assert.ok(headHtml.includes('probeAvatarFallback'));
+
+  const customCss = byPath.get('branding/custom.css')!.content;
+  assert.ok(customCss.includes('[class*="avatar"] img'));
+  assert.ok(customCss.includes('object-fit: cover !important;'));
+});
+
 

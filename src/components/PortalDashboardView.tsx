@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Activity,
   Calendar,
+  Camera,
   Check,
   Copy,
   Database,
@@ -17,6 +18,7 @@ import {
   Users,
   Video,
 } from 'lucide-react';
+import { processAvatarImageFile } from '../lib/avatarUtils';
 import { deriveBrandPalette } from '../lib/colorUtils';
 import type { PublicPortalUser } from '../lib/localPortalDb';
 import { getPublicMeetUrl } from '../lib/repoGenerator';
@@ -65,6 +67,7 @@ interface PortalDashboardViewProps {
   }) => Promise<string | null>;
   onUpdateUser: (userId: string, patch: { role?: PortalUserRole; active?: boolean }) => string | null;
   onDeleteUser: (userId: string) => string | null;
+  onUpdateAvatar: (avatarDataUrl: string | null) => string | null;
   onExportLocalDb: () => void;
   onOpenStudio: () => void;
 }
@@ -97,12 +100,15 @@ export function PortalDashboardView({
   onAdminCreateUser,
   onUpdateUser,
   onDeleteUser,
+  onUpdateAvatar,
   onExportLocalDb,
   onOpenStudio,
 }: PortalDashboardViewProps) {
   const [activeTab, setActiveTab] = useState<PanelTab>('overview');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Room form state
   const [roomTitle, setRoomTitle] = useState('');
@@ -147,6 +153,35 @@ export function PortalDashboardView({
       setTimeout(() => setCopiedId(null), 1600);
     } catch {
       setCopiedId(null);
+    }
+  };
+
+  const handleAvatarFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAvatarBusy(true);
+    try {
+      const processed = await processAvatarImageFile(file);
+      const err = onUpdateAvatar(processed);
+      if (err) {
+        flashNotice('err', err);
+      } else {
+        flashNotice('ok', 'عکس پروفایل ذخیره شد و در جلسات ویدیویی نمایش داده می‌شود.');
+      }
+    } catch (error) {
+      flashNotice('err', error instanceof Error ? error.message : 'آپلود تصویر ناموفق بود.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleRemoveAvatar = () => {
+    const err = onUpdateAvatar(null);
+    if (err) {
+      flashNotice('err', err);
+    } else {
+      flashNotice('ok', 'عکس پروفایل حذف شد.');
     }
   };
 
@@ -225,21 +260,92 @@ export function PortalDashboardView({
 
   return (
     <div className="space-y-6 pb-12" data-testid="portal-dashboard">
-      {/* Top Panel Identity Banner */}
+      {/* Top Panel Identity Banner with Profile Photo Upload */}
       <section className="nb-card rounded-xl p-5 sm:p-6 bg-[#FFE600] flex flex-wrap items-center justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-bold text-neutral-900">
-            <span>{ROLE_LABELS[currentUser.role]}</span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono" dir="ltr">
-              {currentUser.email}
+        <div className="flex items-center gap-4 min-w-0">
+          <div className="relative shrink-0">
+            <input
+              ref={avatarFileInputRef}
+              id="panel-avatar-upload-input"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={handleAvatarFileChange}
+              aria-label="انتخاب عکس پروفایل"
+              data-testid="panel-avatar-input"
+              className="sr-only"
+            />
+            <button
+              type="button"
+              disabled={avatarBusy}
+              onClick={() => avatarFileInputRef.current?.click()}
+              aria-label="تغییر عکس پروفایل"
+              data-testid="panel-avatar-trigger"
+              className="w-16 h-16 rounded-xl border-2 border-[#111111] shadow-[3px_3px_0_#111111] overflow-hidden flex items-center justify-center cursor-pointer bg-white transition-transform hover:-translate-y-0.5"
+            >
+              {currentUser.avatarDataUrl ? (
+                <img
+                  src={currentUser.avatarDataUrl}
+                  alt={`عکس پروفایل ${currentUser.fullName}`}
+                  data-testid="panel-avatar-image"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span
+                  className="w-full h-full flex items-center justify-center text-xl font-black"
+                  style={{ backgroundColor: palette.base, color: palette.textOnPrimary }}
+                >
+                  {currentUser.fullName.slice(0, 1).toUpperCase()}
+                </span>
+              )}
+            </button>
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-1.5 -left-1.5 w-6 h-6 rounded-md bg-[#111111] text-[#FFE600] border-2 border-white flex items-center justify-center"
+            >
+              <Camera className="w-3.5 h-3.5" />
             </span>
-            <span aria-hidden="true">·</span>
-            <span>دیتابیس محلی SQLite متصل</span>
           </div>
-          <h1 className="text-xl sm:text-2xl font-extrabold text-neutral-950" data-testid="dashboard-greeting">
-            خوش آمدید، {currentUser.fullName}
-          </h1>
+
+          <div className="space-y-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-bold text-neutral-900">
+              <span>{ROLE_LABELS[currentUser.role]}</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-mono" dir="ltr">
+                {currentUser.email}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>همگام با پروفایل Jitsi</span>
+            </div>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-neutral-950 truncate" data-testid="dashboard-greeting">
+              خوش آمدید، {currentUser.fullName}
+            </h1>
+            <div className="flex flex-wrap items-center gap-2 pt-0.5">
+              <button
+                type="button"
+                disabled={avatarBusy}
+                onClick={() => avatarFileInputRef.current?.click()}
+                data-testid="panel-avatar-upload-btn"
+                className="nb-btn bg-white text-neutral-950 px-3 py-1 rounded-md text-[11px] font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                {avatarBusy
+                  ? 'در حال ذخیره...'
+                  : currentUser.avatarDataUrl
+                    ? 'تغییر عکس پروفایل'
+                    : 'افزودن عکس پروفایل (نمایش در میت)'}
+              </button>
+              {currentUser.avatarDataUrl && (
+                <button
+                  type="button"
+                  onClick={handleRemoveAvatar}
+                  data-testid="panel-avatar-remove-btn"
+                  className="nb-btn bg-[#FCA5A5] text-neutral-950 px-2.5 py-1 rounded-md text-[11px] font-extrabold whitespace-nowrap cursor-pointer"
+                >
+                  حذف عکس
+                </button>
+              )}
+            </div>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
@@ -863,7 +969,22 @@ export function PortalDashboardView({
                 <tbody className="divide-y-2 divide-neutral-200 text-xs">
                   {db.users.map((u) => (
                     <tr key={u.id} className="hover:bg-[#FAF7F0]/70">
-                      <td className="py-3.5 px-4 font-extrabold text-neutral-950">{u.fullName}</td>
+                      <td className="py-3.5 px-4 font-extrabold text-neutral-950">
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-8 h-8 rounded-md border-2 border-[#111111] overflow-hidden shrink-0 flex items-center justify-center bg-[#FFE600] text-xs font-black">
+                            {u.avatarDataUrl ? (
+                              <img
+                                src={u.avatarDataUrl}
+                                alt={u.fullName}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              u.fullName.slice(0, 1).toUpperCase()
+                            )}
+                          </span>
+                          <span>{u.fullName}</span>
+                        </div>
+                      </td>
                       <td className="py-3.5 px-4 font-mono text-neutral-700" dir="ltr">
                         {u.email}
                       </td>

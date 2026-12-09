@@ -29,6 +29,7 @@ services:
       - ./branding/assets/apple-touch-icon.png:/usr/share/jitsi-meet/images/apple-touch-icon.png:ro
       - ./branding/assets/logo-192.png:/usr/share/jitsi-meet/images/logo-192.png:ro
       - ./branding/assets/og-preview.png:/usr/share/jitsi-meet/images/og-preview.png:ro
+      - ./data/avatars:/usr/share/jitsi-meet/images/avatars:ro
     environment:
       - ENABLE_LETSENCRYPT=${ENABLE_LETSENCRYPT:-0}
       - LETSENCRYPT_DOMAIN=${LETSENCRYPT_DOMAIN:-meet.example.com}

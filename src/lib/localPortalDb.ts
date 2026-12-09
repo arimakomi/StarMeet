@@ -16,8 +16,16 @@ export interface PublicPortalUser {
   email: string;
   role: PortalUserRole;
   active: boolean;
+  avatarDataUrl: string | null;
   createdAt: string;
   lastLoginAt: string | null;
+}
+
+export function isSafeAvatarDataUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 600_000) return false;
+  return /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed);
 }
 
 export function toPublicUser(user: PortalUser): PublicPortalUser {
@@ -27,6 +35,7 @@ export function toPublicUser(user: PortalUser): PublicPortalUser {
     email: user.email,
     role: user.role,
     active: user.active,
+    avatarDataUrl: isSafeAvatarDataUrl(user.avatarDataUrl) ? user.avatarDataUrl : null,
     createdAt: user.createdAt,
     lastLoginAt: user.lastLoginAt,
   };
@@ -268,6 +277,7 @@ export async function registerLocalUser(
     email,
     role,
     active: true,
+    avatarDataUrl: null,
     passwordSalt: salt,
     passwordHash,
     createdAt: now,
@@ -594,6 +604,46 @@ export function deleteLocalUser(
         category: 'user',
       }),
     },
+  };
+}
+
+export function updateLocalUserAvatar(
+  db: LocalPortalDbState,
+  actor: PublicPortalUser,
+  avatarDataUrl: string | null,
+): { ok: boolean; error?: string; db: LocalPortalDbState; user?: PublicPortalUser } {
+  const target = db.users.find((u) => u.id === actor.id);
+  if (!target) {
+    return { ok: false, error: 'حساب کاربری یافت نشد.', db };
+  }
+  if (avatarDataUrl !== null && !isSafeAvatarDataUrl(avatarDataUrl)) {
+    return {
+      ok: false,
+      error: 'فرمت تصویر مجاز نیست. لطفاً فایل PNG، JPG یا WebP انتخاب کنید.',
+      db,
+    };
+  }
+
+  const updatedUser: PortalUser = {
+    ...target,
+    avatarDataUrl,
+  };
+
+  const nextDb: LocalPortalDbState = {
+    ...db,
+    users: db.users.map((u) => (u.id === actor.id ? updatedUser : u)),
+    logs: appendLog(db.logs, {
+      actor: actor.fullName,
+      action: avatarDataUrl ? 'به‌روزرسانی عکس پروفایل' : 'حذف عکس پروفایل',
+      detail: avatarDataUrl ? 'تصویر پروفایل ذخیره و برای جلسات Jitsi همگام شد.' : 'تصویر پروفایل کاربر حذف شد.',
+      category: 'user',
+    }),
+  };
+
+  return {
+    ok: true,
+    db: nextDb,
+    user: toPublicUser(updatedUser),
   };
 }
 

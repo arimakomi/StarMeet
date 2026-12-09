@@ -92,6 +92,11 @@ if [[ -f "${INSTALL_DIR}/data/starmeet.db" ]]; then
   cp -a "${INSTALL_DIR}/data/starmeet.db"* "${TMP_DIR}/db_backup/" 2>/dev/null || true
   info "Preserved existing local SQLite database."
 fi
+if [[ -d "${INSTALL_DIR}/data/avatars" ]]; then
+  mkdir -p "${TMP_DIR}/avatars_backup"
+  cp -a "${INSTALL_DIR}/data/avatars/." "${TMP_DIR}/avatars_backup/" 2>/dev/null || true
+  info "Preserved user profile avatars."
+fi
 if [[ -x "${INSTALL_DIR}/scripts/backup.sh" ]]; then
   info "Creating pre-update backup archive..."
   STARMEET_DIR="${INSTALL_DIR}" bash "${INSTALL_DIR}/scripts/backup.sh" >/dev/null 2>&1 || warn "Pre-update backup skipped."
@@ -114,9 +119,9 @@ else
 fi
 
 # 3. Dynamically sync ALL repo scripts, portal files, compose templates & newly added assets
-#    Strictly preserves user .env, data/starmeet.db, backups/, config/, and branding/assets/
+#    Strictly preserves user .env, data/starmeet.db, data/avatars, backups/, config/, and branding/assets/
 info "Syncing all StarMeet CLI, scripts, portal files, and new release additions..."
-mkdir -p "${INSTALL_DIR}/bin" "${INSTALL_DIR}/scripts" "${INSTALL_DIR}/branding/assets" "${INSTALL_DIR}/nginx" "${INSTALL_DIR}/assets" "${INSTALL_DIR}/portal/public" "${INSTALL_DIR}/data"
+mkdir -p "${INSTALL_DIR}/bin" "${INSTALL_DIR}/scripts" "${INSTALL_DIR}/branding/assets" "${INSTALL_DIR}/nginx" "${INSTALL_DIR}/assets" "${INSTALL_DIR}/portal/public" "${INSTALL_DIR}/data/avatars"
 
 copy_if_exists() {
   local rel="$1"
@@ -174,6 +179,10 @@ if [[ -d "${TMP_DIR}/assets_backup" ]]; then
 fi
 if [[ -d "${TMP_DIR}/db_backup" ]]; then
   cp -a "${TMP_DIR}/db_backup/." "${INSTALL_DIR}/data/" 2>/dev/null || true
+fi
+if [[ -d "${TMP_DIR}/avatars_backup" ]]; then
+  mkdir -p "${INSTALL_DIR}/data/avatars"
+  cp -a "${TMP_DIR}/avatars_backup/." "${INSTALL_DIR}/data/avatars/" 2>/dev/null || true
 fi
 
 # Keep local .git remote tracking fresh if installed via git clone

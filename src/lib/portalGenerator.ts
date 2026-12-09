@@ -91,6 +91,8 @@ const HTTPS_PROXY_PATH = normalizeProxyPath(process.env.HTTPS_PROXY_PATH, '/meet
 const HTTP_PROXY_PATH = normalizeProxyPath(process.env.HTTP_PROXY_PATH, '/http');
 const JVB_PROXY_PATH = normalizeProxyPath(process.env.JVB_PROXY_PATH, '/colibri-ws');
 const DB_PATH = path.resolve(process.env.STARMEET_DB_PATH || '/data/starmeet.db');
+const AVATARS_DIR = path.resolve(path.dirname(DB_PATH), 'avatars');
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 const DEFAULT_APP_NAME = process.env.STARMEET_APP_NAME || '${appName}';
 const DEFAULT_SUBTITLE = process.env.STARMEET_SUBTITLE || '${subtitle}';
 const DEFAULT_PRIMARY = process.env.STARMEET_PRIMARY_COLOR || '${palette.base}';
@@ -99,6 +101,8 @@ const SESSION_COOKIE_NAME = 'starmeet_sid';
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+fs.mkdirSync(AVATARS_DIR, { recursive: true });
+try { fs.chmodSync(AVATARS_DIR, 0o755); } catch {}
 const db = new DatabaseSync(DB_PATH);
 
 db.exec(\`
@@ -111,6 +115,7 @@ db.exec(\`
     email TEXT NOT NULL UNIQUE,
     role TEXT NOT NULL DEFAULT 'member',
     active INTEGER NOT NULL DEFAULT 1,
+    avatar_file TEXT,
     password_salt TEXT NOT NULL,
     password_hash TEXT NOT NULL,
     created_at TEXT NOT NULL,
@@ -169,6 +174,12 @@ db.exec(\`
   );
 \`);
 
+// Auto-migrate older SQLite databases safely without data loss
+const userCols = db.prepare('PRAGMA table_info(users)').all();
+if (!userCols.some((c) => c.name === 'avatar_file')) {
+  db.exec('ALTER TABLE users ADD COLUMN avatar_file TEXT');
+}
+
 function initDefaultSetting(key, value) {
   db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').run(key, String(value));
 }
@@ -225,15 +236,63 @@ function getSettingsMap() {
 }
 
 function toPublicUser(row) {
+  const avatarFile = row.avatar_file ? String(row.avatar_file) : null;
   return {
     id: row.id,
     fullName: row.full_name,
     email: row.email,
     role: row.role,
     active: Boolean(row.active),
+    avatarFile,
+    avatarUrl: avatarFile ? '/api/avatars/' + encodeURIComponent(avatarFile) : null,
     createdAt: row.created_at,
     lastLoginAt: row.last_login_at || null,
   };
+}
+
+function parseAndValidateAvatarDataUrl(raw) {
+  if (typeof raw !== 'string') return { error: 'داده تصویر معتبر نیست.' };
+  const match = raw.trim().match(/^data:image\\/(png|jpeg|webp);base64,([A-Za-z0-9+/=\\s]+)$/);
+  if (!match) {
+    return { error: 'فقط فرمت‌های تصویری PNG، JPG و WebP مجاز هستند.' };
+  }
+  const buf = Buffer.from(match[2].replace(/\\s+/g, ''), 'base64');
+  if (buf.length < 16 || buf.length > MAX_AVATAR_BYTES) {
+    return { error: 'حجم تصویر باید کمتر از ۲ مگابایت باشد.' };
+  }
+  const isPng = buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  const isJpg = buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  const isWebp =
+    buf.length >= 12 &&
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP';
+  if (isPng) return { buffer: buf, ext: 'png', mime: 'image/png' };
+  if (isJpg) return { buffer: buf, ext: 'jpg', mime: 'image/jpeg' };
+  if (isWebp) return { buffer: buf, ext: 'webp', mime: 'image/webp' };
+  return { error: 'محتوای فایل با فرمت تصویری مجاز مطابقت ندارد.' };
+}
+
+function removeAvatarFileSafe(filename) {
+  if (!filename || !/^[a-zA-Z0-9_-]+\\.(png|jpg|webp)$/.test(String(filename))) return;
+  const resolved = path.resolve(AVATARS_DIR, String(filename));
+  if (!resolved.startsWith(AVATARS_DIR + path.sep)) return;
+  try {
+    if (fs.existsSync(resolved)) fs.unlinkSync(resolved);
+  } catch {}
+}
+
+function isSameOriginMutation(req) {
+  const auth = String(req.headers.authorization || '');
+  if (auth.startsWith('Bearer ')) return true;
+  const origin = String(req.headers.origin || '').trim();
+  if (!origin) return true;
+  const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
+  if (!rawHost) return false;
+  try {
+    return new URL(origin).host.toLowerCase() === rawHost;
+  } catch {
+    return false;
+  }
 }
 
 function toPublicRoom(row) {
@@ -318,12 +377,12 @@ function sendJson(res, status, payload, extraHeaders = {}) {
   res.end(body);
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, maxBytes = 512 * 1024) {
   return new Promise((resolve, reject) => {
     let raw = '';
     req.on('data', (chunk) => {
       raw += chunk;
-      if (raw.length > 512 * 1024) {
+      if (raw.length > maxBytes) {
         reject(new Error('Payload too large'));
         req.destroy();
       }
@@ -594,6 +653,29 @@ const server = http.createServer(async (req, res) => {
       );
     }
 
+    // Public User Avatars (served safely from AVATARS_DIR for Portal & Jitsi Meet)
+    if (method === 'GET' && pathname.startsWith('/api/avatars/')) {
+      const avatarMatch = pathname.match(/^\\/api\\/avatars\\/([a-zA-Z0-9_-]+\\.(?:png|jpg|webp))$/);
+      if (!avatarMatch) {
+        return sendJson(res, 404, { error: 'تصویر یافت نشد.' });
+      }
+      const filename = avatarMatch[1];
+      const resolved = path.resolve(AVATARS_DIR, filename);
+      if (!resolved.startsWith(AVATARS_DIR + path.sep) || !fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+        return sendJson(res, 404, { error: 'تصویر یافت نشد.' });
+      }
+      const ext = path.extname(filename).toLowerCase();
+      const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+      res.writeHead(200, {
+        'Content-Type': mime,
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'X-Content-Type-Options': 'nosniff',
+        'Cross-Origin-Resource-Policy': 'cross-origin',
+      });
+      fs.createReadStream(resolved).pipe(res);
+      return;
+    }
+
     if (method === 'GET' && pathname === '/api/auth/me') {
       const ctx = getAuthContext(req);
       if (!ctx) return sendJson(res, 401, { error: 'ابتدا وارد حساب کاربری شوید.' });
@@ -605,6 +687,51 @@ const server = http.createServer(async (req, res) => {
       const ctx = getAuthContext(req);
       if (!ctx) return sendJson(res, 401, { error: 'دسترسی غیرمجاز؛ ابتدا وارد شوید.' });
       const currentUser = ctx.user;
+
+      if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !isSameOriginMutation(req)) {
+        return sendJson(res, 403, { error: 'درخواست نامعتبر (Origin mismatch).' });
+      }
+
+      // User Profile Avatar Upload / Remove (strictly scoped to signed-in currentUser.id)
+      if (pathname === '/api/profile/avatar') {
+        if (method === 'POST') {
+          let body;
+          try {
+            body = await readJsonBody(req, 3 * 1024 * 1024);
+          } catch {
+            return sendJson(res, 413, { error: 'حجم تصویر بیش از حد مجاز است.' });
+          }
+          const parsed = parseAndValidateAvatarDataUrl(body.imageDataUrl);
+          if (parsed.error) {
+            return sendJson(res, 400, { error: parsed.error });
+          }
+          const safeUserId = String(currentUser.id).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || 'user';
+          const filename = safeUserId + '_' + crypto.randomBytes(6).toString('hex') + '.' + parsed.ext;
+          const filePath = path.resolve(AVATARS_DIR, filename);
+          if (!filePath.startsWith(AVATARS_DIR + path.sep)) {
+            return sendJson(res, 400, { error: 'مسیر ذخیره تصویر نامعتبر است.' });
+          }
+          fs.writeFileSync(filePath, parsed.buffer, { mode: 0o644 });
+          try { fs.chmodSync(filePath, 0o644); } catch {}
+          if (currentUser.avatar_file) {
+            removeAvatarFileSafe(currentUser.avatar_file);
+          }
+          db.prepare('UPDATE users SET avatar_file = ? WHERE id = ?').run(filename, currentUser.id);
+          addLog(currentUser.full_name, 'به‌روزرسانی عکس پروفایل', 'تصویر جدید ذخیره و برای جلسات Jitsi همگام شد.', 'user');
+          const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(currentUser.id);
+          return sendJson(res, 200, { user: toPublicUser(updated) });
+        }
+
+        if (method === 'DELETE') {
+          if (currentUser.avatar_file) {
+            removeAvatarFileSafe(currentUser.avatar_file);
+          }
+          db.prepare('UPDATE users SET avatar_file = NULL WHERE id = ?').run(currentUser.id);
+          addLog(currentUser.full_name, 'حذف عکس پروفایل', 'تصویر پروفایل کاربر حذف شد.', 'user');
+          const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(currentUser.id);
+          return sendJson(res, 200, { user: toPublicUser(updated) });
+        }
+      }
 
       // Rooms CRUD
       if (method === 'GET' && pathname === '/api/rooms') {
@@ -773,6 +900,7 @@ const server = http.createServer(async (req, res) => {
           }
           if (method === 'DELETE') {
             if (targetId === currentUser.id) return sendJson(res, 400, { error: 'امکان حذف حساب فعلی وجود ندارد.' });
+            if (target.avatar_file) removeAvatarFileSafe(target.avatar_file);
             db.prepare('DELETE FROM users WHERE id = ?').run(targetId);
             addLog(currentUser.full_name, 'حذف کاربر', target.email, 'user');
             return sendJson(res, 200, { ok: true });
@@ -1249,10 +1377,24 @@ export function generatePortalIndexHtml(config: StarMeetConfig): string {
 
     <!-- FULL PANEL VIEW -->
     <section id="panelView" class="hidden">
-      <div class="nb-card" style="padding: 20px; margin-bottom: 20px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; background: var(--yellow);">
-        <div>
-          <div style="font-size: 12px; font-weight: 800;">پنل جلسات و اتاق‌های شما</div>
-          <div id="panelUserGreeting" style="font-size: 20px; font-weight: 900;">خوش آمدید</div>
+      <div class="nb-card" style="padding: 20px; margin-bottom: 20px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; background: var(--yellow);">
+        <div style="display: flex; align-items: center; gap: 14px; min-width: 0;">
+          <div style="position: relative; flex-shrink: 0;">
+            <input id="avatarFileInput" type="file" accept="image/png,image/jpeg,image/webp" style="display: none;" />
+            <button id="panelAvatarBtn" type="button" title="تغییر عکس پروفایل" style="width: 66px; height: 66px; padding: 0; border: 2px solid #111; border-radius: 12px; box-shadow: 3px 3px 0 #111; background: var(--brand); color: #fff; font-size: 22px; font-weight: 900; overflow: hidden; cursor: pointer; display: flex; align-items: center; justify-content: center;">
+              <span id="panelAvatarInitial">ک</span>
+              <img id="panelAvatarImg" alt="عکس پروفایل" class="hidden" style="width: 100%; height: 100%; object-fit: cover; display: block;" />
+            </button>
+          </div>
+          <div style="min-width: 0;">
+            <div style="font-size: 12px; font-weight: 800;">پنل جلسات و اتاق‌های شما · عکس پروفایل در میت هم نمایش داده می‌شود</div>
+            <div id="panelUserGreeting" style="font-size: 20px; font-weight: 900; margin-top: 2px;">خوش آمدید</div>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px;">
+              <button id="uploadAvatarBtn" class="nb-btn" type="button" style="padding: 6px 12px; font-size: 12px;">افزودن عکس پروفایل (نمایش در میت)</button>
+              <button id="removeAvatarBtn" class="nb-btn hidden" type="button" style="padding: 6px 10px; font-size: 12px; background: #FCA5A5;">حذف عکس</button>
+              <span id="avatarStatusMsg" style="font-size: 12px; font-weight: 800;"></span>
+            </div>
+          </div>
         </div>
         <div style="display: flex; gap: 8px;">
           <button id="logoutBtn" class="nb-btn nb-btn-dark" type="button">خروج از حساب</button>
@@ -1365,6 +1507,16 @@ export function generatePortalIndexHtml(config: StarMeetConfig): string {
         return cleaned || 'team-sync';
       }
 
+      function getPortalAvatarUrl(user) {
+        if (!user || !user.avatarFile) return null;
+        return getPortalApiBase() + '/api/avatars/' + encodeURIComponent(user.avatarFile);
+      }
+
+      function getMeetAvatarUrl(user) {
+        if (!user || !user.avatarFile) return null;
+        return getDynamicMeetBaseUrl() + '/images/avatars/' + encodeURIComponent(user.avatarFile);
+      }
+
       function buildSyncedMeetUrl(slug, title, displayName) {
         const cleanSlug = sanitizeClientSlug(slug);
         const cleanTitle = String(title || cleanSlug).trim();
@@ -1377,7 +1529,31 @@ export function generatePortalIndexHtml(config: StarMeetConfig): string {
         if (currentUser && currentUser.email) {
           hashParts.push('userInfo.email=' + encodeURIComponent(JSON.stringify(currentUser.email)));
         }
+        if (currentUser) {
+          const avatarUrl = getMeetAvatarUrl(currentUser) || '';
+          hashParts.push('userInfo.avatarURL=' + encodeURIComponent(JSON.stringify(avatarUrl)));
+        }
         return getDynamicMeetBaseUrl() + '/' + encodeURIComponent(cleanSlug) + '#' + hashParts.join('&');
+      }
+
+      function renderHeroAvatar(name) {
+        const box = $('previewAvatar');
+        if (!box) return;
+        const avatarSrc = getPortalAvatarUrl(currentUser);
+        box.textContent = '';
+        box.style.overflow = 'hidden';
+        if (avatarSrc) {
+          const img = document.createElement('img');
+          img.src = avatarSrc;
+          img.alt = name;
+          img.style.width = '100%';
+          img.style.height = '100%';
+          img.style.objectFit = 'cover';
+          img.style.display = 'block';
+          box.appendChild(img);
+        } else {
+          box.textContent = name.slice(0, 1).toUpperCase();
+        }
       }
 
       function refreshHeroPreview() {
@@ -1387,8 +1563,103 @@ export function generatePortalIndexHtml(config: StarMeetConfig): string {
         $('previewSubject').textContent = title;
         $('previewSlug').textContent = '/' + slug;
         $('previewDisplayName').textContent = name;
-        $('previewAvatar').textContent = name.slice(0, 1).toUpperCase();
+        renderHeroAvatar(name);
         $('liveRoomLinkPreview').textContent = getDynamicMeetBaseUrl() + '/' + slug;
+      }
+
+      function renderUserAvatarUI() {
+        const authBtn = $('authActionBtn');
+        const img = $('panelAvatarImg');
+        const initial = $('panelAvatarInitial');
+        const uploadBtn = $('uploadAvatarBtn');
+        const removeBtn = $('removeAvatarBtn');
+        if (!currentUser) {
+          authBtn.textContent = 'ورود / ثبت‌نام';
+          authBtn.style.display = '';
+          authBtn.style.alignItems = '';
+          authBtn.style.gap = '';
+          if (img) { img.classList.add('hidden'); img.removeAttribute('src'); }
+          if (initial) { initial.classList.remove('hidden'); initial.textContent = 'ک'; }
+          if (removeBtn) removeBtn.classList.add('hidden');
+          refreshHeroPreview();
+          return;
+        }
+        const avatarSrc = getPortalAvatarUrl(currentUser);
+        const letter = String(currentUser.fullName || 'ک').slice(0, 1).toUpperCase();
+
+        // Topbar user button with crisp avatar thumbnail
+        authBtn.textContent = '';
+        authBtn.style.display = 'inline-flex';
+        authBtn.style.alignItems = 'center';
+        authBtn.style.gap = '8px';
+        if (avatarSrc) {
+          const thumb = document.createElement('img');
+          thumb.src = avatarSrc;
+          thumb.alt = currentUser.fullName;
+          thumb.style.width = '24px';
+          thumb.style.height = '24px';
+          thumb.style.borderRadius = '6px';
+          thumb.style.border = '2px solid #111';
+          thumb.style.objectFit = 'cover';
+          thumb.style.background = '#fff';
+          authBtn.appendChild(thumb);
+        }
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = currentUser.fullName;
+        authBtn.appendChild(nameSpan);
+
+        // Panel banner 66x66 avatar
+        if (avatarSrc) {
+          img.src = avatarSrc;
+          img.classList.remove('hidden');
+          initial.classList.add('hidden');
+          uploadBtn.textContent = 'تغییر عکس پروفایل';
+          removeBtn.classList.remove('hidden');
+        } else {
+          img.classList.add('hidden');
+          img.removeAttribute('src');
+          initial.textContent = letter;
+          initial.classList.remove('hidden');
+          uploadBtn.textContent = 'افزودن عکس پروفایل (نمایش در میت)';
+          removeBtn.classList.add('hidden');
+        }
+        refreshHeroPreview();
+      }
+
+      async function cropAvatarFileToDataUrl(file) {
+        const allowed = ['image/png', 'image/jpeg', 'image/webp'];
+        if (!allowed.includes(file.type)) {
+          throw new Error('فقط فایل PNG، JPG یا WebP مجاز است.');
+        }
+        if (file.size > 8 * 1024 * 1024) {
+          throw new Error('حجم عکس نباید بیشتر از ۸ مگابایت باشد.');
+        }
+        const rawUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('خواندن فایل ناموفق بود.'));
+          reader.readAsDataURL(file);
+        });
+        const img = await new Promise((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error('فایل انتخاب‌شده تصویر معتبر نیست.'));
+          el.src = rawUrl;
+        });
+        const size = 320;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        const side = Math.min(w, h);
+        const sx = Math.max(0, Math.floor((w - side) / 2));
+        const sy = Math.max(0, Math.floor((h - side) / 2));
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        return canvas.toDataURL(file.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.88);
       }
 
       async function api(path, opts = {}) {
@@ -1420,12 +1691,11 @@ export function generatePortalIndexHtml(config: StarMeetConfig): string {
 
       function applySignedInUser(user) {
         currentUser = user;
-        $('authActionBtn').textContent = currentUser.fullName;
         $('panelUserGreeting').textContent = 'خوش آمدید، ' + currentUser.fullName;
         if (!$('quickDisplayName').value.trim()) {
           $('quickDisplayName').value = currentUser.fullName;
-          refreshHeroPreview();
         }
+        renderUserAvatarUI();
       }
 
       function createRow(titleText, subText, buttons) {
@@ -1523,7 +1793,39 @@ export function generatePortalIndexHtml(config: StarMeetConfig): string {
               await api('/api/users/' + u.id, { method: 'PATCH', body: JSON.stringify({ active: !u.active }) });
               loadPanelData();
             };
-            usersEl.appendChild(createRow(u.fullName + ' (' + u.role + ')', u.email + ' · وضعیت: ' + (u.active ? 'فعال' : 'غیرفعال'), u.id === currentUser.id ? [] : [toggleBtn]));
+            const row = createRow(u.fullName + ' (' + u.role + ')', u.email + ' · وضعیت: ' + (u.active ? 'فعال' : 'غیرفعال'), u.id === currentUser.id ? [] : [toggleBtn]);
+            const avatarBox = document.createElement('div');
+            avatarBox.style.width = '38px';
+            avatarBox.style.height = '38px';
+            avatarBox.style.border = '2px solid #111';
+            avatarBox.style.borderRadius = '8px';
+            avatarBox.style.overflow = 'hidden';
+            avatarBox.style.flexShrink = '0';
+            avatarBox.style.display = 'flex';
+            avatarBox.style.alignItems = 'center';
+            avatarBox.style.justifyContent = 'center';
+            avatarBox.style.background = '#FFE600';
+            avatarBox.style.fontWeight = '900';
+            const uAvatar = getPortalAvatarUrl(u);
+            if (uAvatar) {
+              const uImg = document.createElement('img');
+              uImg.src = uAvatar;
+              uImg.alt = u.fullName;
+              uImg.style.width = '100%';
+              uImg.style.height = '100%';
+              uImg.style.objectFit = 'cover';
+              avatarBox.appendChild(uImg);
+            } else {
+              avatarBox.textContent = String(u.fullName || 'ک').slice(0, 1).toUpperCase();
+            }
+            const leftWrap = document.createElement('div');
+            leftWrap.style.display = 'flex';
+            leftWrap.style.alignItems = 'center';
+            leftWrap.style.gap = '12px';
+            leftWrap.appendChild(avatarBox);
+            leftWrap.appendChild(row.firstChild);
+            row.insertBefore(leftWrap, row.firstChild);
+            usersEl.appendChild(row);
           });
         } else {
           $('usersTabBtn').classList.add('hidden');
@@ -1616,11 +1918,57 @@ export function generatePortalIndexHtml(config: StarMeetConfig): string {
         }
       };
 
+      $('panelAvatarBtn').onclick = () => $('avatarFileInput').click();
+      $('uploadAvatarBtn').onclick = () => $('avatarFileInput').click();
+      $('avatarFileInput').onchange = async (e) => {
+        const file = e.target.files && e.target.files[0];
+        e.target.value = '';
+        if (!file) return;
+        const msg = $('avatarStatusMsg');
+        msg.style.color = '#111';
+        msg.textContent = 'در حال پردازش و ذخیره عکس...';
+        try {
+          const imageDataUrl = await cropAvatarFileToDataUrl(file);
+          const res = await api('/api/profile/avatar', {
+            method: 'POST',
+            body: JSON.stringify({ imageDataUrl }),
+          });
+          if (res && res.user) {
+            applySignedInUser(res.user);
+            msg.style.color = '#065F46';
+            msg.textContent = 'عکس پروفایل ذخیره شد و در میت نمایش داده می‌شود.';
+            loadPanelData();
+          }
+        } catch (err) {
+          msg.style.color = '#B91C1C';
+          msg.textContent = err.message || 'خطا در ذخیره عکس پروفایل.';
+        }
+      };
+
+      $('removeAvatarBtn').onclick = async () => {
+        const msg = $('avatarStatusMsg');
+        msg.style.color = '#111';
+        msg.textContent = 'در حال حذف عکس...';
+        try {
+          const res = await api('/api/profile/avatar', { method: 'DELETE' });
+          if (res && res.user) {
+            applySignedInUser(res.user);
+            msg.style.color = '#065F46';
+            msg.textContent = 'عکس پروفایل حذف شد.';
+            loadPanelData();
+          }
+        } catch (err) {
+          msg.style.color = '#B91C1C';
+          msg.textContent = err.message || 'خطا در حذف عکس.';
+        }
+      };
+
       $('logoutBtn').onclick = async () => {
         try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
         authToken = null;
         currentUser = null;
-        $('authActionBtn').textContent = 'ورود / ثبت‌نام';
+        $('avatarStatusMsg').textContent = '';
+        renderUserAvatarUI();
         showView('landing');
       };
 
@@ -1690,8 +2038,9 @@ ok()   { printf "\\033[0;32m[OK]\\033[0m %s\\n" "$1"; }
 
 case "\${ACTION}" in
   init|migrate)
-    mkdir -p "\${DATA_DIR}"
+    mkdir -p "\${DATA_DIR}" "\${DATA_DIR}/avatars"
     chmod 775 "\${DATA_DIR}"
+    chmod 755 "\${DATA_DIR}/avatars"
     # Node user inside node:22-alpine uses uid/gid 1000
     chown -R 1000:1000 "\${DATA_DIR}" 2>/dev/null || true
     if [[ -f "\${DB_FILE}" ]]; then
@@ -1699,7 +2048,7 @@ case "\${ACTION}" in
     else
       info "Prepared local SQLite data directory at \${DATA_DIR} (auto-initialized on portal boot)."
     fi
-    ok "Local SQLite storage ready."
+    ok "Local SQLite & user avatar storage ready."
     ;;
   status)
     if [[ -f "\${DB_FILE}" ]]; then

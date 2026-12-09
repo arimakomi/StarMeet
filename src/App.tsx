@@ -37,6 +37,7 @@ import {
   registerLocalUser,
   saveLocalPortalDb,
   toggleRoomLobby,
+  updateLocalUserAvatar,
   updateMeetingStatus,
   updateUserRoleOrStatus,
   type PublicPortalUser,
@@ -407,6 +408,16 @@ export default function App() {
     return null;
   };
 
+  const handleUpdateAvatar = (avatarDataUrl: string | null): string | null => {
+    if (!currentUser) return 'ابتدا وارد حساب کاربری شوید.';
+    const res = updateLocalUserAvatar(portalDb, currentUser, avatarDataUrl);
+    if (!res.ok || !res.user) return res.error ?? 'خطا در ذخیره عکس پروفایل.';
+    setPortalDb(res.db);
+    setCurrentUser(res.user);
+    showNotice(avatarDataUrl ? 'عکس پروفایل ذخیره شد و در جلسات نمایش داده می‌شود.' : 'عکس پروفایل حذف شد.');
+    return null;
+  };
+
   const handleExportLocalDb = () => {
     const actorName = currentUser?.fullName ?? 'admin';
     const updatedDb = recordLocalDbBackup(portalDb, actorName);
@@ -481,8 +492,12 @@ export default function App() {
     if (currentUser?.email) {
       hashParts.push(`userInfo.email=${encodeURIComponent(JSON.stringify(currentUser.email))}`);
     }
+    if (currentUser?.avatarDataUrl) {
+      const avatarRemoteUrl = `${meetBaseUrl}/images/avatars/${encodeURIComponent(currentUser.id)}.jpg`;
+      hashParts.push(`userInfo.avatarURL=${encodeURIComponent(JSON.stringify(avatarRemoteUrl))}`);
+    }
     return `${activeRoomInviteLink}#${hashParts.join('&')}`;
-  }, [activeRoom, activeRoomInviteLink, currentUser]);
+  }, [activeRoom, activeRoomInviteLink, currentUser, meetBaseUrl]);
 
   const handleCopyActiveRoomLink = async () => {
     if (!activeRoomInviteLink) return;
@@ -575,9 +590,24 @@ export default function App() {
                 type="button"
                 onClick={() => handleNavigate('panel')}
                 data-testid="topbar-user-cta"
-                className="nb-btn bg-[#A7F3D0] text-[#111111] px-4 py-2 text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer"
+                className="nb-btn bg-[#A7F3D0] text-[#111111] px-3 py-1.5 text-xs font-extrabold inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
               >
-                {currentUser.fullName}
+                {currentUser.avatarDataUrl ? (
+                  <img
+                    src={currentUser.avatarDataUrl}
+                    alt={currentUser.fullName}
+                    data-testid="topbar-user-avatar"
+                    className="w-6 h-6 rounded-md border-2 border-[#111111] object-cover shrink-0 bg-white"
+                  />
+                ) : (
+                  <span
+                    className="w-6 h-6 rounded-md border-2 border-[#111111] bg-[#FFE600] flex items-center justify-center text-[11px] font-black shrink-0"
+                    aria-hidden="true"
+                  >
+                    {currentUser.fullName.slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+                <span>{currentUser.fullName}</span>
               </button>
             ) : (
               <button
@@ -661,6 +691,7 @@ export default function App() {
                 onAdminCreateUser={handleAdminCreateUser}
                 onUpdateUser={handleUpdateUser}
                 onDeleteUser={handleDeleteUser}
+                onUpdateAvatar={handleUpdateAvatar}
                 onExportLocalDb={handleExportLocalDb}
                 onOpenStudio={() => handleNavigate('studio')}
               />
@@ -852,13 +883,22 @@ export default function App() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="rounded-xl border-2 border-[#111111] bg-white p-6 shadow-[4px_4px_0_#FFE600] flex flex-col items-center justify-center min-h-[190px] text-center">
                   <div
-                    className="w-14 h-14 rounded-lg border-2 border-[#111111] flex items-center justify-center text-lg font-black mb-3"
+                    className="w-16 h-16 rounded-xl border-2 border-[#111111] overflow-hidden flex items-center justify-center text-lg font-black mb-3 shadow-[2px_2px_0_#111111]"
                     style={{
                       backgroundColor: roomCamOff ? '#E5E7EB' : palette.base,
                       color: roomCamOff ? '#111111' : palette.textOnPrimary,
                     }}
                   >
-                    {activeRoom.displayName.slice(0, 1).toUpperCase()}
+                    {currentUser?.avatarDataUrl ? (
+                      <img
+                        src={currentUser.avatarDataUrl}
+                        alt={activeRoom.displayName}
+                        data-testid="room-modal-avatar-img"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      activeRoom.displayName.slice(0, 1).toUpperCase()
+                    )}
                   </div>
                   <div
                     className="text-sm font-black text-[#111111]"

@@ -64,6 +64,7 @@ export interface PortalUser {
   email: string;
   role: PortalUserRole;
   active: boolean;
+  avatarDataUrl?: string | null;
   passwordSalt: string;
   passwordHash: string;
   createdAt: string;

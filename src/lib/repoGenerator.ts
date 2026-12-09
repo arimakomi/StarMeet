@@ -1097,6 +1097,18 @@ button[class*="danger"] svg path {
 [class*="avatar"],
 [class*="Avatar"] {
   border: 2px solid var(--starmeet-ink) !important;
+  overflow: hidden !important;
+}
+
+[class*="avatar"] img,
+[class*="Avatar"] img,
+img[class*="avatar"],
+img[class*="Avatar"] {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  display: block !important;
+  background: transparent !important;
 }
 
 [class*="avatar"] text,
@@ -1410,15 +1422,167 @@ export function buildJitsiHeadScript(): string {
       }
     }
 
+    // ------------------------------------------------------------------------
+    // StarMeet Profile Avatar Sync (Portal -> Jitsi Prejoin, Stage & Remote XMPP)
+    // ------------------------------------------------------------------------
+    var targetAvatarUrl = null;
+    var lastBroadcastAvatar = null;
+    var lastBroadcastConf = null;
+    var avatarFallbackChecked = false;
+    var portalMeChecked = false;
+
+    function sanitizeAvatarUrl(raw) {
+      if (raw === null || raw === undefined) return null;
+      var s = String(raw).trim();
+      if (!s) return '';
+      try {
+        var parsed = new URL(s, window.location.origin);
+        if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+          return parsed.href;
+        }
+      } catch (_e) {}
+      return null;
+    }
+
+    function readHashUserInfo(key) {
+      try {
+        var hash = String(window.location.hash || '').replace(/^#/, '');
+        if (!hash) return undefined;
+        var pairs = hash.split('&');
+        for (var i = 0; i < pairs.length; i++) {
+          var eq = pairs[i].indexOf('=');
+          if (eq <= 0) continue;
+          var k = decodeURIComponent(pairs[i].slice(0, eq));
+          if (k === key) {
+            var rawVal = decodeURIComponent(pairs[i].slice(eq + 1));
+            try { return JSON.parse(rawVal); } catch (_e) { return rawVal.replace(/^"|"$/g, ''); }
+          }
+        }
+      } catch (_e) {}
+      return undefined;
+    }
+
+    function persistJitsiAvatarSetting(urlVal, optionalDisplayName) {
+      try {
+        var raw = window.localStorage.getItem('features/base/settings');
+        var obj = raw ? JSON.parse(raw) : {};
+        if (!obj || typeof obj !== 'object') obj = {};
+        if (urlVal === '') {
+          delete obj.avatarURL;
+        } else if (typeof urlVal === 'string') {
+          obj.avatarURL = urlVal;
+        }
+        if (optionalDisplayName && !obj.displayName) {
+          obj.displayName = optionalDisplayName;
+        }
+        window.localStorage.setItem('features/base/settings', JSON.stringify(obj));
+      } catch (_e) {}
+    }
+
+    function probeAvatarFallback(urlVal) {
+      if (avatarFallbackChecked || !urlVal || urlVal.indexOf('/images/avatars/') === -1) return;
+      avatarFallbackChecked = true;
+      try {
+        var filePart = urlVal.split('/images/avatars/')[1];
+        if (!filePart) return;
+        var probe = new Image();
+        probe.onerror = function () {
+          var alt = sanitizeAvatarUrl(window.location.origin + '/api/avatars/' + filePart);
+          if (alt && alt !== targetAvatarUrl) {
+            targetAvatarUrl = alt;
+            lastBroadcastAvatar = null;
+            persistJitsiAvatarSetting(targetAvatarUrl);
+            syncUserAvatar();
+          }
+        };
+        probe.src = urlVal;
+      } catch (_e) {}
+    }
+
+    function bootstrapAvatarFromHashOrPortal() {
+      var hashAvatar = readHashUserInfo('userInfo.avatarURL');
+      if (hashAvatar !== undefined) {
+        var cleaned = sanitizeAvatarUrl(hashAvatar);
+        if (cleaned !== null) {
+          targetAvatarUrl = cleaned;
+          persistJitsiAvatarSetting(targetAvatarUrl);
+          if (targetAvatarUrl) probeAvatarFallback(targetAvatarUrl);
+          return;
+        }
+      }
+      if (portalMeChecked || typeof window.fetch !== 'function') return;
+      portalMeChecked = true;
+      try {
+        window.fetch(window.location.origin + '/api/auth/me', { credentials: 'same-origin', cache: 'no-store' })
+          .then(function (res) { return res.ok ? res.json() : null; })
+          .then(function (data) {
+            if (!data || !data.user) return;
+            var file = data.user.avatarFile ? String(data.user.avatarFile) : '';
+            var nextUrl = file
+              ? sanitizeAvatarUrl(window.location.origin + '/images/avatars/' + encodeURIComponent(file))
+              : '';
+            if (nextUrl !== null) {
+              targetAvatarUrl = nextUrl;
+              persistJitsiAvatarSetting(targetAvatarUrl, data.user.fullName || '');
+              if (targetAvatarUrl) probeAvatarFallback(targetAvatarUrl);
+              syncUserAvatar();
+            }
+          })
+          .catch(function () {});
+      } catch (_e) {}
+    }
+
+    function syncUserAvatar() {
+      if (targetAvatarUrl === null) return;
+      try {
+        if (window.APP && window.APP.store && typeof window.APP.store.getState === 'function') {
+          var st = window.APP.store.getState();
+          var settings = st && st['features/base/settings'];
+          var curSettingsUrl = (settings && settings.avatarURL) || '';
+          if (curSettingsUrl !== targetAvatarUrl) {
+            window.APP.store.dispatch({
+              type: 'UPDATE_SETTINGS',
+              settings: { avatarURL: targetAvatarUrl }
+            });
+          }
+          var pState = st && st['features/base/participants'];
+          var localP = pState && pState.local;
+          if (localP && localP.id && (localP.avatarURL || '') !== targetAvatarUrl) {
+            window.APP.store.dispatch({
+              type: 'PARTICIPANT_UPDATED',
+              participant: { id: localP.id, local: true, avatarURL: targetAvatarUrl }
+            });
+          }
+          var confState = st && st['features/base/conference'];
+          var activeConf = (confState && confState.conference) || (window.APP.conference && window.APP.conference._room) || null;
+          if (
+            activeConf &&
+            window.APP.conference &&
+            typeof window.APP.conference.changeLocalAvatarUrl === 'function' &&
+            (lastBroadcastAvatar !== targetAvatarUrl || lastBroadcastConf !== activeConf)
+          ) {
+            window.APP.conference.changeLocalAvatarUrl(targetAvatarUrl);
+            lastBroadcastAvatar = targetAvatarUrl;
+            lastBroadcastConf = activeConf;
+          }
+        }
+      } catch (_e) {}
+    }
+
     function runAll() {
       applyBrand();
       syncConferenceTimer();
       cleanTopSubjectBar();
+      syncUserAvatar();
     }
 
+    bootstrapAvatarFromHashOrPortal();
     measureServerSkew();
     window.addEventListener('DOMContentLoaded', runAll);
-    setInterval(syncConferenceTimer, 500);
+    setInterval(function () {
+      syncConferenceTimer();
+      syncUserAvatar();
+    }, 500);
     new MutationObserver(runAll).observe(document.documentElement, { childList: true, subtree: true });
   })();
 </script>`;
@@ -1901,7 +2065,7 @@ EOF
 <link rel="icon" type="image/x-icon" href="favicon.ico" />
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
-<link rel="stylesheet" href="css/custom.css?v=nb8" />
+<link rel="stylesheet" href="css/custom.css?v=nb9" />
 <script>window.__STARMEET_BRAND__ = { name: '\${safe_app_js}', sub: '\${safe_sub_js}' };</script>
 EOF
   cat >> "\${INSTALL_DIR}/branding/head.html" <<'STARMEET_HEAD_JS'
@@ -1999,7 +2163,8 @@ install_cli_and_start() {
     chmod +x "\${INSTALL_DIR}/scripts/init-db.sh"
     STARMEET_DIR="\${INSTALL_DIR}" bash "\${INSTALL_DIR}/scripts/init-db.sh" init
   else
-    mkdir -p "\${INSTALL_DIR}/data"
+    mkdir -p "\${INSTALL_DIR}/data/avatars"
+    chmod 755 "\${INSTALL_DIR}/data/avatars" 2>/dev/null || true
   fi
 
   info "Building Neo-Brutalism local portal & starting Jitsi Meet containers..."
@@ -2521,7 +2686,7 @@ EOF
 <link rel="icon" type="image/x-icon" href="favicon.ico" />
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
-<link rel="stylesheet" href="css/custom.css?v=nb8" />
+<link rel="stylesheet" href="css/custom.css?v=nb9" />
 <script>window.__STARMEET_BRAND__ = { name: '\${safe_app_js}', sub: '\${safe_sub_js}' };</script>
 EOF
   cat >> "\${INSTALL_DIR}/branding/head.html" <<'STARMEET_HEAD_JS'
@@ -3422,6 +3587,7 @@ services:
       - ./branding/assets/apple-touch-icon.png:/usr/share/jitsi-meet/images/apple-touch-icon.png:ro
       - ./branding/assets/logo-192.png:/usr/share/jitsi-meet/images/logo-192.png:ro
       - ./branding/assets/og-preview.png:/usr/share/jitsi-meet/images/og-preview.png:ro
+      - ./data/avatars:/usr/share/jitsi-meet/images/avatars:ro
     environment:
       - ENABLE_LETSENCRYPT=\${ENABLE_LETSENCRYPT:-0}
       - LETSENCRYPT_DOMAIN=\${LETSENCRYPT_DOMAIN:-${config.domain}}
@@ -4080,6 +4246,11 @@ if [[ -f "\${INSTALL_DIR}/data/starmeet.db" ]]; then
   cp -a "\${INSTALL_DIR}/data/starmeet.db"* "\${TMP_DIR}/db_backup/" 2>/dev/null || true
   info "Preserved existing local SQLite database."
 fi
+if [[ -d "\${INSTALL_DIR}/data/avatars" ]]; then
+  mkdir -p "\${TMP_DIR}/avatars_backup"
+  cp -a "\${INSTALL_DIR}/data/avatars/." "\${TMP_DIR}/avatars_backup/" 2>/dev/null || true
+  info "Preserved user profile avatars."
+fi
 if [[ -x "\${INSTALL_DIR}/scripts/backup.sh" ]]; then
   info "Creating pre-update backup archive..."
   STARMEET_DIR="\${INSTALL_DIR}" bash "\${INSTALL_DIR}/scripts/backup.sh" >/dev/null 2>&1 || warn "Pre-update backup skipped."
@@ -4102,9 +4273,9 @@ else
 fi
 
 # 3. Dynamically sync ALL repo scripts, portal files, compose templates & newly added assets
-#    Strictly preserves user .env, data/starmeet.db, backups/, config/, and branding/assets/
+#    Strictly preserves user .env, data/starmeet.db, data/avatars, backups/, config/, and branding/assets/
 info "Syncing all StarMeet CLI, scripts, portal files, and new release additions..."
-mkdir -p "\${INSTALL_DIR}/bin" "\${INSTALL_DIR}/scripts" "\${INSTALL_DIR}/branding/assets" "\${INSTALL_DIR}/nginx" "\${INSTALL_DIR}/assets" "\${INSTALL_DIR}/portal/public" "\${INSTALL_DIR}/data"
+mkdir -p "\${INSTALL_DIR}/bin" "\${INSTALL_DIR}/scripts" "\${INSTALL_DIR}/branding/assets" "\${INSTALL_DIR}/nginx" "\${INSTALL_DIR}/assets" "\${INSTALL_DIR}/portal/public" "\${INSTALL_DIR}/data/avatars"
 
 copy_if_exists() {
   local rel="$1"
@@ -4162,6 +4333,10 @@ if [[ -d "\${TMP_DIR}/assets_backup" ]]; then
 fi
 if [[ -d "\${TMP_DIR}/db_backup" ]]; then
   cp -a "\${TMP_DIR}/db_backup/." "\${INSTALL_DIR}/data/" 2>/dev/null || true
+fi
+if [[ -d "\${TMP_DIR}/avatars_backup" ]]; then
+  mkdir -p "\${INSTALL_DIR}/data/avatars"
+  cp -a "\${TMP_DIR}/avatars_backup/." "\${INSTALL_DIR}/data/avatars/" 2>/dev/null || true
 fi
 
 # Keep local .git remote tracking fresh if installed via git clone
@@ -4749,7 +4924,7 @@ export function generateRepositoryFiles(config: StarMeetConfig): RepoFile[] {
 <link rel="icon" type="image/x-icon" href="favicon.ico" />
 <link rel="shortcut icon" type="image/x-icon" href="images/favicon.ico" />
 <link rel="apple-touch-icon" href="images/apple-touch-icon.png" />
-<link rel="stylesheet" href="css/custom.css?v=nb8" />
+<link rel="stylesheet" href="css/custom.css?v=nb9" />
 <script>window.__STARMEET_BRAND__ = { name: '${sanitizeJsString(config.appName || 'StarMeet')}', sub: '${sanitizeJsString(config.welcomeSubtitle)}' };</script>
 ${buildJitsiHeadScript()}
 `,

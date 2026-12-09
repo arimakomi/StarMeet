@@ -334,16 +334,27 @@ export function PortalLandingView({
           {/* Interactive Neo-Brutalist Video Call Stage Preview */}
           <div className="nb-canvas border-2 border-[#111111] rounded-xl p-4 space-y-4">
             <div className="grid grid-cols-2 gap-3">
-              {/* Host Live Tile (Synced with Display Name Input) */}
+              {/* Host Live Tile (Synced with Display Name & Profile Avatar) */}
               <div className="rounded-lg border-2 border-[#111111] bg-white p-4 flex flex-col items-center justify-center min-h-[144px] shadow-[3px_3px_0_#FFE600]">
                 <div
-                  className="w-12 h-12 rounded-lg border-2 border-[#111111] flex items-center justify-center font-black text-base"
+                  className="w-12 h-12 rounded-lg border-2 border-[#111111] overflow-hidden flex items-center justify-center font-black text-base"
                   style={{
                     backgroundColor: camOff ? '#E5E7EB' : palette.base,
                     color: camOff ? '#111111' : palette.textOnPrimary,
                   }}
                 >
-                  {camOff ? 'خاموش' : activeDisplayName.slice(0, 1).toUpperCase()}
+                  {currentUser?.avatarDataUrl ? (
+                    <img
+                      src={currentUser.avatarDataUrl}
+                      alt={activeDisplayName}
+                      data-testid="landing-host-avatar-img"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : camOff ? (
+                    'خاموش'
+                  ) : (
+                    activeDisplayName.slice(0, 1).toUpperCase()
+                  )}
                 </div>
                 <span className="text-xs font-extrabold text-neutral-950 mt-2.5 text-center truncate max-w-full">
                   {activeDisplayName}

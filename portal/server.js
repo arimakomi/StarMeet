@@ -37,6 +37,8 @@ const HTTPS_PROXY_PATH = normalizeProxyPath(process.env.HTTPS_PROXY_PATH, '/meet
 const HTTP_PROXY_PATH = normalizeProxyPath(process.env.HTTP_PROXY_PATH, '/http');
 const JVB_PROXY_PATH = normalizeProxyPath(process.env.JVB_PROXY_PATH, '/colibri-ws');
 const DB_PATH = path.resolve(process.env.STARMEET_DB_PATH || '/data/starmeet.db');
+const AVATARS_DIR = path.resolve(path.dirname(DB_PATH), 'avatars');
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 const DEFAULT_APP_NAME = process.env.STARMEET_APP_NAME || 'StarMeet';
 const DEFAULT_SUBTITLE = process.env.STARMEET_SUBTITLE || 'پلتفرم امن و اختصاصی جلسات ویدیویی با کیفیت بالا';
 const DEFAULT_PRIMARY = process.env.STARMEET_PRIMARY_COLOR || '#2563EB';
@@ -45,6 +47,8 @@ const SESSION_COOKIE_NAME = 'starmeet_sid';
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+fs.mkdirSync(AVATARS_DIR, { recursive: true });
+try { fs.chmodSync(AVATARS_DIR, 0o755); } catch {}
 const db = new DatabaseSync(DB_PATH);
 
 db.exec(`
@@ -57,6 +61,7 @@ db.exec(`
     email TEXT NOT NULL UNIQUE,
     role TEXT NOT NULL DEFAULT 'member',
     active INTEGER NOT NULL DEFAULT 1,
+    avatar_file TEXT,
     password_salt TEXT NOT NULL,
     password_hash TEXT NOT NULL,
     created_at TEXT NOT NULL,
@@ -115,6 +120,12 @@ db.exec(`
   );
 `);
 
+// Auto-migrate older SQLite databases safely without data loss
+const userCols = db.prepare('PRAGMA table_info(users)').all();
+if (!userCols.some((c) => c.name === 'avatar_file')) {
+  db.exec('ALTER TABLE users ADD COLUMN avatar_file TEXT');
+}
+
 function initDefaultSetting(key, value) {
   db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').run(key, String(value));
 }
@@ -171,15 +182,63 @@ function getSettingsMap() {
 }
 
 function toPublicUser(row) {
+  const avatarFile = row.avatar_file ? String(row.avatar_file) : null;
   return {
     id: row.id,
     fullName: row.full_name,
     email: row.email,
     role: row.role,
     active: Boolean(row.active),
+    avatarFile,
+    avatarUrl: avatarFile ? '/api/avatars/' + encodeURIComponent(avatarFile) : null,
     createdAt: row.created_at,
     lastLoginAt: row.last_login_at || null,
   };
+}
+
+function parseAndValidateAvatarDataUrl(raw) {
+  if (typeof raw !== 'string') return { error: 'داده تصویر معتبر نیست.' };
+  const match = raw.trim().match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=\s]+)$/);
+  if (!match) {
+    return { error: 'فقط فرمت‌های تصویری PNG، JPG و WebP مجاز هستند.' };
+  }
+  const buf = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+  if (buf.length < 16 || buf.length > MAX_AVATAR_BYTES) {
+    return { error: 'حجم تصویر باید کمتر از ۲ مگابایت باشد.' };
+  }
+  const isPng = buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+  const isJpg = buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  const isWebp =
+    buf.length >= 12 &&
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP';
+  if (isPng) return { buffer: buf, ext: 'png', mime: 'image/png' };
+  if (isJpg) return { buffer: buf, ext: 'jpg', mime: 'image/jpeg' };
+  if (isWebp) return { buffer: buf, ext: 'webp', mime: 'image/webp' };
+  return { error: 'محتوای فایل با فرمت تصویری مجاز مطابقت ندارد.' };
+}
+
+function removeAvatarFileSafe(filename) {
+  if (!filename || !/^[a-zA-Z0-9_-]+\.(png|jpg|webp)$/.test(String(filename))) return;
+  const resolved = path.resolve(AVATARS_DIR, String(filename));
+  if (!resolved.startsWith(AVATARS_DIR + path.sep)) return;
+  try {
+    if (fs.existsSync(resolved)) fs.unlinkSync(resolved);
+  } catch {}
+}
+
+function isSameOriginMutation(req) {
+  const auth = String(req.headers.authorization || '');
+  if (auth.startsWith('Bearer ')) return true;
+  const origin = String(req.headers.origin || '').trim();
+  if (!origin) return true;
+  const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
+  if (!rawHost) return false;
+  try {
+    return new URL(origin).host.toLowerCase() === rawHost;
+  } catch {
+    return false;
+  }
 }
 
 function toPublicRoom(row) {
@@ -264,12 +323,12 @@ function sendJson(res, status, payload, extraHeaders = {}) {
   res.end(body);
 }
 
-function readJsonBody(req) {
+function readJsonBody(req, maxBytes = 512 * 1024) {
   return new Promise((resolve, reject) => {
     let raw = '';
     req.on('data', (chunk) => {
       raw += chunk;
-      if (raw.length > 512 * 1024) {
+      if (raw.length > maxBytes) {
         reject(new Error('Payload too large'));
         req.destroy();
       }
@@ -540,6 +599,29 @@ const server = http.createServer(async (req, res) => {
       );
     }
 
+    // Public User Avatars (served safely from AVATARS_DIR for Portal & Jitsi Meet)
+    if (method === 'GET' && pathname.startsWith('/api/avatars/')) {
+      const avatarMatch = pathname.match(/^\/api\/avatars\/([a-zA-Z0-9_-]+\.(?:png|jpg|webp))$/);
+      if (!avatarMatch) {
+        return sendJson(res, 404, { error: 'تصویر یافت نشد.' });
+      }
+      const filename = avatarMatch[1];
+      const resolved = path.resolve(AVATARS_DIR, filename);
+      if (!resolved.startsWith(AVATARS_DIR + path.sep) || !fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) {
+        return sendJson(res, 404, { error: 'تصویر یافت نشد.' });
+      }
+      const ext = path.extname(filename).toLowerCase();
+      const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+      res.writeHead(200, {
+        'Content-Type': mime,
+        'Cache-Control': 'public, max-age=31536000, immutable',
+        'X-Content-Type-Options': 'nosniff',
+        'Cross-Origin-Resource-Policy': 'cross-origin',
+      });
+      fs.createReadStream(resolved).pipe(res);
+      return;
+    }
+
     if (method === 'GET' && pathname === '/api/auth/me') {
       const ctx = getAuthContext(req);
       if (!ctx) return sendJson(res, 401, { error: 'ابتدا وارد حساب کاربری شوید.' });
@@ -551,6 +633,51 @@ const server = http.createServer(async (req, res) => {
       const ctx = getAuthContext(req);
       if (!ctx) return sendJson(res, 401, { error: 'دسترسی غیرمجاز؛ ابتدا وارد شوید.' });
       const currentUser = ctx.user;
+
+      if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !isSameOriginMutation(req)) {
+        return sendJson(res, 403, { error: 'درخواست نامعتبر (Origin mismatch).' });
+      }
+
+      // User Profile Avatar Upload / Remove (strictly scoped to signed-in currentUser.id)
+      if (pathname === '/api/profile/avatar') {
+        if (method === 'POST') {
+          let body;
+          try {
+            body = await readJsonBody(req, 3 * 1024 * 1024);
+          } catch {
+            return sendJson(res, 413, { error: 'حجم تصویر بیش از حد مجاز است.' });
+          }
+          const parsed = parseAndValidateAvatarDataUrl(body.imageDataUrl);
+          if (parsed.error) {
+            return sendJson(res, 400, { error: parsed.error });
+          }
+          const safeUserId = String(currentUser.id).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || 'user';
+          const filename = safeUserId + '_' + crypto.randomBytes(6).toString('hex') + '.' + parsed.ext;
+          const filePath = path.resolve(AVATARS_DIR, filename);
+          if (!filePath.startsWith(AVATARS_DIR + path.sep)) {
+            return sendJson(res, 400, { error: 'مسیر ذخیره تصویر نامعتبر است.' });
+          }
+          fs.writeFileSync(filePath, parsed.buffer, { mode: 0o644 });
+          try { fs.chmodSync(filePath, 0o644); } catch {}
+          if (currentUser.avatar_file) {
+            removeAvatarFileSafe(currentUser.avatar_file);
+          }
+          db.prepare('UPDATE users SET avatar_file = ? WHERE id = ?').run(filename, currentUser.id);
+          addLog(currentUser.full_name, 'به‌روزرسانی عکس پروفایل', 'تصویر جدید ذخیره و برای جلسات Jitsi همگام شد.', 'user');
+          const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(currentUser.id);
+          return sendJson(res, 200, { user: toPublicUser(updated) });
+        }
+
+        if (method === 'DELETE') {
+          if (currentUser.avatar_file) {
+            removeAvatarFileSafe(currentUser.avatar_file);
+          }
+          db.prepare('UPDATE users SET avatar_file = NULL WHERE id = ?').run(currentUser.id);
+          addLog(currentUser.full_name, 'حذف عکس پروفایل', 'تصویر پروفایل کاربر حذف شد.', 'user');
+          const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(currentUser.id);
+          return sendJson(res, 200, { user: toPublicUser(updated) });
+        }
+      }
 
       // Rooms CRUD
       if (method === 'GET' && pathname === '/api/rooms') {
@@ -719,6 +846,7 @@ const server = http.createServer(async (req, res) => {
           }
           if (method === 'DELETE') {
             if (targetId === currentUser.id) return sendJson(res, 400, { error: 'امکان حذف حساب فعلی وجود ندارد.' });
+            if (target.avatar_file) removeAvatarFileSafe(target.avatar_file);
             db.prepare('DELETE FROM users WHERE id = ?').run(targetId);
             addLog(currentUser.full_name, 'حذف کاربر', target.email, 'user');
             return sendJson(res, 200, { ok: true });

@@ -961,6 +961,18 @@ button[class*="danger"] svg path {
 [class*="avatar"],
 [class*="Avatar"] {
   border: 2px solid var(--starmeet-ink) !important;
+  overflow: hidden !important;
+}
+
+[class*="avatar"] img,
+[class*="Avatar"] img,
+img[class*="avatar"],
+img[class*="Avatar"] {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  display: block !important;
+  background: transparent !important;
 }
 
 [class*="avatar"] text,
